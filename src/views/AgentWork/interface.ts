@@ -77,6 +77,8 @@ export interface ProjectMailbox {
 
 export interface AgentConversation {
   id: string;
+  projectId: string;
+  draft?: string;
   messages: ChatMessage[];
   title: string;
   updatedAt: string;
@@ -100,7 +102,9 @@ export interface TmsSyncCustomer {
 }
 
 export type PageId =
+  | 'humans'
   | 'agent'
+  | 'skills'
   | 'analytics'
   | 'cargoSources'
   | 'cargoQuotes'

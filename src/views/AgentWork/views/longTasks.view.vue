@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import WorkspaceHeadingIcon from '../component/workspaceHeadingIcon.vue';
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 
 import { Icon } from '@packages/icon';
@@ -200,7 +201,7 @@ onBeforeUnmount(() => {
     <aside class="flex h-full flex-col overflow-hidden border-r border-[#e9e9e7] bg-[#f7f7f6]">
       <div class="flex h-12 shrink-0 items-center justify-between border-b border-[#e9e9e7] px-4">
         <div class="flex items-center gap-2">
-          <Icon :svg="strokeIconPaths.alarmClock" :size="16" svg-class="text-slate-700" />
+          <WorkspaceHeadingIcon :svg="strokeIconPaths.alarmClock" :size="16" svg-class="text-slate-700" />
           <h1 class="text-sm font-semibold text-slate-950">长期任务</h1>
         </div>
         <span class="text-[11px] text-slate-400">2 个运行中</span>

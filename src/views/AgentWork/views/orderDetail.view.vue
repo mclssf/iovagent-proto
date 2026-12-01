@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import WorkspaceHeadingIcon from '../component/workspaceHeadingIcon.vue';
 import type { TimelineEvent } from '../interface';
 
 import { Icon } from '@packages/icon';
@@ -375,7 +376,7 @@ onBeforeUnmount(() => {
   <div class="order-detail-page">
     <section class="detail-map-section" :class="{ 'has-watermark': watermarkEnabled }" aria-label="运单地图轨迹">
       <header class="detail-panel-header">
-        <h1><Icon :svg="strokeIconPaths.map" :size="16" />地图轨迹</h1>
+        <h1><WorkspaceHeadingIcon :svg="strokeIconPaths.map" :size="16" />地图轨迹</h1>
         <div v-if="monitoredOrder" class="detail-map-badges"><span v-if="monitoredOrder.network?.status === 'unregistered'" :class="badgeToneClass('orange')">车辆未入网</span><span v-if="monitoring.anomalies.some(item => item.orderId === monitoredOrder.id && item.status === 'active')" :class="badgeToneClass('red')">高风险 {{ monitoring.anomalies.filter(item => item.orderId === monitoredOrder.id && item.status === 'active').length }}</span></div>
         <div v-else class="detail-map-badges"><span :class="badgeToneClass('red')">异常停车 2</span><span :class="badgeToneClass('purple')">轨迹风险 1</span></div>
       </header>

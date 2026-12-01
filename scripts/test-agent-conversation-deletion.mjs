@@ -16,8 +16,8 @@ try {
   store.startNewConversation();
   assert.equal(store.recentConversations.length, 0, 'entering a blank conversation creates no history');
   store.recentConversations = [
-    { id: 'C-delete', title: '待删除对话', updatedAt: '刚刚', messages: [{ role: 'user', text: '待删除消息' }] },
-    { id: 'C-keep', title: '保留对话', updatedAt: '刚刚', messages: [{ role: 'user', text: '保留消息' }] },
+    { id: 'C-delete', projectId: store.currentProjectId, title: '待删除对话', updatedAt: '刚刚', messages: [{ role: 'user', text: '待删除消息' }] },
+    { id: 'C-keep', projectId: store.currentProjectId, title: '保留对话', updatedAt: '刚刚', messages: [{ role: 'user', text: '保留消息' }] },
   ];
   store.openConversation('C-delete');
 
@@ -44,7 +44,7 @@ try {
   assert(timers.every((timer) => !timer.cancelled), 'deleting another conversation leaves the active process running');
 
   assert.equal(store.deleteConversation('C-delete'), true);
-  assert.equal(store.workspaceMode, 'conversation');
+  assert.equal(store.workspaceMode, 'project');
   assert.equal(store.currentConversationId, '');
   assert.equal(store.currentConversation, null);
   assert.deepEqual(store.agentMessages, []);
@@ -58,7 +58,7 @@ try {
 
   globalThis.setTimeout = originalSetTimeout;
   globalThis.clearTimeout = originalClearTimeout;
-  store.recentConversations = [{ id: 'C-project-delete', title: '其他对话', updatedAt: '刚刚', messages: [] }];
+  store.recentConversations = [{ id: 'C-project-delete', projectId: store.currentProjectId, title: '其他对话', updatedAt: '刚刚', messages: [] }];
   store.$patch({ workspaceMode: 'project', currentProjectId: store.projects[0].id, agentMessages: [{ role: 'agent', text: '项目消息' }], agentInput: '项目草稿' });
   const projectBefore = JSON.stringify([store.workspaceMode, store.currentProjectId, store.agentMessages, store.agentInput, store.rightPanel]);
   assert.equal(store.deleteConversation('C-project-delete'), true);
@@ -81,7 +81,7 @@ try {
       const result = method === 'tools/list' ? { tools: [{ name: 'conversation-test', inputSchema: { properties: { prompt: {} } } }] } : {};
       return new Response(JSON.stringify({ result }), { headers: { 'Content-Type': 'application/json' } });
     };
-    store.recentConversations = [{ id: 'C-mcp-delete', title: '待删除的异步对话', updatedAt: '刚刚', messages: [{ role: 'user', text: '旧请求' }] }];
+    store.recentConversations = [{ id: 'C-mcp-delete', projectId: store.currentProjectId, title: '待删除的异步对话', updatedAt: '刚刚', messages: [{ role: 'user', text: '旧请求' }] }];
     store.openConversation('C-mcp-delete');
     const pending = store.startMcpPromptTest([...store.agentMessages], '旧请求');
     await toolCalled;

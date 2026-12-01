@@ -38,6 +38,15 @@
         ],
         "createdAt": "2026-11-26T19:36:04.040Z",
         "reason": "Codex verified line 914 transitions stroke-width and opacity on the map canvas, not layout width or height."
+      },
+      {
+        "rule": "gray-on-color",
+        "value": "*",
+        "files": [
+          "src/views/AgentWork/views/longTasks.view.vue"
+        ],
+        "createdAt": "2026-11-30T09:05:25.753Z",
+        "reason": "人工核验现有长期任务图标：选中态蓝底蓝色，未选中态中性底灰色；检测器跨互斥分支组合了两种颜色。该规则不支持按值忽略，仅限此文件。"
       }
     ]
   }

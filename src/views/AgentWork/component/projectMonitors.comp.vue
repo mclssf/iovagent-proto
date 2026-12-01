@@ -10,12 +10,12 @@ import { strokeIconPaths } from '../strokeIconPaths';
 import { useAgentWorkNav } from '../useAgentWorkNav';
 import '../dailyTasks.css';
 
-const props = defineProps<{ projectId: string }>();
+const props = defineProps<{ projectId: string; conversationId?: string }>();
 const tasks = useAgentDailyTasks();
 const monitoring = usePhase1();
-const systemTasks = computed(() => phaseSkills.filter(skill => monitoring.configs[props.projectId]?.selectedSkills.includes(skill.id)));
+const systemTasks = computed(() => props.conversationId !== undefined ? [] : phaseSkills.filter(skill => monitoring.configs[props.projectId]?.selectedSkills.includes(skill.id)));
 const { goPage } = useAgentWorkNav();
-const runtime = computed(() => tasks.projects[props.projectId]);
+const runtime = computed(() => props.conversationId === undefined ? tasks.projects[props.projectId] : undefined);
 const monitors = computed(() => monitorDefinitions.map((definition) => {
   const running = runtime.value?.monitors.find((item) => item.id === definition.id);
   const enabled = runtime.value?.skillIds.includes(definition.skillId);
@@ -23,7 +23,7 @@ const monitors = computed(() => monitorDefinitions.map((definition) => {
   return { ...definition, ...running, status, enabled };
 }));
 const enabledMonitors = computed(() => monitors.value.filter((item) => item.enabled));
-const dailyTasks = computed(() => tasks.tasks.filter((task) => task.projectId === props.projectId));
+const dailyTasks = computed(() => tasks.tasks.filter(task => task.projectId === props.projectId && (props.conversationId === undefined || task.conversationId === props.conversationId)));
 const visibleTasks = computed(() => dailyTasks.value.filter(task => task.trigger === 'email' ? task.enabled : ['ready', 'running', 'stopping'].includes(task.runs[0]?.status ?? '')).slice(0, 4));
 
 function dailyStatus(task: DailyTask) {
@@ -37,7 +37,7 @@ function dailyStatus(task: DailyTask) {
       <div class="dt-title"><h2>任务执行</h2></div>
       <button v-if="runtime" type="button" class="dt-icon" title="配置判断技能" aria-label="配置判断技能" @click="goPage('projectCreate', { projectId })"><Icon :svg="strokeIconPaths.settings" :size="16" /></button>
     </header>
-    <div class="dt-monitor-meta"><span>{{ runtime ? `${runtime.total} 条运单` : '个人任务' }}</span><span>{{ visibleTasks.length }} 项处理中</span></div>
+    <div class="dt-monitor-meta"><span>{{ runtime ? `${runtime.total} 条运单` : '当前对话' }}</span><span>{{ visibleTasks.length }} 项处理中</span></div>
     <section v-if="runtime && !systemTasks.length" class="dt-monitor-group" aria-label="运单判断任务">
       <h3>运单判断 <span>{{ enabledMonitors.length }}</span></h3>
       <div v-for="item in enabledMonitors" :key="item.id" class="dt-monitor-row" :title="`${item.name} · ${item.events ?? 0} 个事件${item.lastRun ? ` · 最近 ${formatTaskTime(item.lastRun)}` : ''}`">

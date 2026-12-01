@@ -1,16 +1,63 @@
 <script lang="ts" setup>
-import { computed, onBeforeUnmount, onMounted, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { agentWorkData } from '@/pinia/agentWork';
 import { useAgentDailyTasks } from '@/pinia/agentDailyTasks';
 import { usePhase1 } from '@/pinia/phase1';
 
 import MenuComp from './component/menu.comp.vue';
+import { useProjectSkills } from './projectSkillCatalog';
+import { featuredConversationCases } from './sidebarExamples';
+import { workspaceNavigation } from './workspaceNavigation';
 
 const route = useRoute();
 const isOrderListRoute = computed(() => ['agent-work-orders', 'agent-work-risk'].includes(String(route.name)));
-const isFullBleedRoute = computed(() => ['agent-work-agent', 'agent-work-long-tasks', 'agent-work-daily-tasks', 'agent-work-downloads', 'agent-work-detail'].includes(String(route.name)) || isOrderListRoute.value);
+const isFullBleedRoute = computed(() => ['agent-work-humans', 'agent-work-installed-human', 'agent-work-agent', 'agent-work-long-tasks', 'agent-work-daily-tasks', 'agent-work-downloads', 'agent-work-detail'].includes(String(route.name)) || isOrderListRoute.value);
 const work = agentWorkData();
+const navOpen = ref(false);
+const phone = window.matchMedia('(max-width: 700px)');
+const tablet = window.matchMedia('(max-width: 1000px)');
+const phoneWidth = ref(phone.matches);
+const tabletWidth = ref(tablet.matches);
+const inCreator = computed(() => route.name === 'agent-work-humans' && typeof route.query.edit === 'string');
+const compact = computed(() => phoneWidth.value || (tabletWidth.value && (inCreator.value || route.name === 'agent-work-detail')));
+const studioNavClosed=ref(true);
+watch(inCreator,()=>{studioNavClosed.value=true;});
+const studioNavHidden=computed(()=>inCreator.value&&!compact.value&&studioNavClosed.value);
+let drawerTrigger: HTMLElement | undefined;
+function updateWidth() {
+  phoneWidth.value = phone.matches;
+  tabletWidth.value = tablet.matches;
+  if (!compact.value) navOpen.value = false;
+}
+function dismissDrawer() {
+  navOpen.value = false;
+  nextTick(() => drawerTrigger?.focus());
+}
+provide(workspaceNavigation, {
+  compact,
+  dockable:computed(()=>inCreator.value&&!compact.value),
+  collapsed:studioNavHidden,
+  toggleDock(){studioNavClosed.value=!studioNavClosed.value;},
+  open(trigger) {
+    drawerTrigger = trigger;
+    navOpen.value = true;
+    nextTick(() => document.getElementById('workspace-project')?.focus());
+  },
+});
+onMounted(() => {
+  phone.addEventListener('change', updateWidth);
+  tablet.addEventListener('change', updateWidth);
+});
+onBeforeUnmount(() => {
+  phone.removeEventListener('change', updateWidth);
+  tablet.removeEventListener('change', updateWidth);
+});
+const skills=useProjectSkills();
+work.initializeWorkspace(skills.value.map(s=>s.id),featuredConversationCases.map(c=>({...c,updatedAt:''})));
+watch([()=>work.agentMessages,()=>work.agentInput],()=>work.persistActiveConversationMessages(),{deep:true});
+watch(()=>work.projects,()=>work.persistWorkspace(),{deep:true});
+watch(()=>route.fullPath,()=>{navOpen.value=false;});
 const tasks = useAgentDailyTasks();
 const monitoring = usePhase1();
 watch(() => [monitoring.orders.map(order=>`${order.id}:${order.network?.status}`).join('|'), monitoring.anomalies.filter(item => item.status === 'active').length], () => {
@@ -24,27 +71,30 @@ onBeforeUnmount(() => { if (taskClock) clearInterval(taskClock); });
 </script>
 
 <template>
-  <div class="grid h-screen grid-cols-[280px_minmax(0,1fr)] overflow-hidden bg-[#f7f7f6] text-slate-900" :class="{ 'knowledge-base-layout': ['agent-work-knowledge-base', 'agent-work-knowledge-base-empty'].includes(String(route.name)), 'daily-tasks-layout': route.name === 'agent-work-daily-tasks', 'downloads-layout': route.name === 'agent-work-downloads', 'agent-workbench-layout': route.name === 'agent-work-agent', 'project-create-layout': route.name === 'agent-work-project-create', 'order-detail-layout': route.name === 'agent-work-detail', 'order-list-layout': isOrderListRoute }">
-    <MenuComp class="project-navigation" />
+  <div class="grid h-screen grid-cols-[280px_minmax(0,1fr)] overflow-hidden bg-[#f7f7f6] text-slate-900" :class="{ 'compact-workspace': compact, 'knowledge-base-layout': ['agent-work-knowledge-base', 'agent-work-knowledge-base-empty'].includes(String(route.name)), 'daily-tasks-layout': route.name === 'agent-work-daily-tasks', 'downloads-layout': route.name === 'agent-work-downloads', 'agent-workbench-layout': route.name === 'agent-work-agent', 'project-create-layout': route.name === 'agent-work-project-create', 'order-detail-layout': route.name === 'agent-work-detail', 'order-list-layout': isOrderListRoute }">
+    <button v-if="navOpen" class="nav-backdrop" tabindex="-1" aria-label="关闭导航" @click="dismissDrawer" />
+    <MenuComp v-show="!studioNavHidden" id="project-navigation" class="project-navigation" :class="{ 'nav-open': navOpen }"
+      @keydown.esc="dismissDrawer" @navigate="navOpen = false" />
 
-    <main class="h-full overflow-hidden" :class="isFullBleedRoute ? 'bg-[#fcfcfc] p-0' : 'bg-[#f7f7f5] p-3'">
-      <RouterView />
+    <main class="h-full min-w-0 overflow-hidden" :inert="navOpen" :class="[isFullBleedRoute ? 'bg-[#fcfcfc] p-0' : 'bg-[#f7f7f5] p-3',{'studio-wide-content':studioNavHidden}]">
+      <RouterView :key="route.name === 'agent-work-agent' ? work.composerSession : undefined" />
     </main>
   </div>
 </template>
 
 <style lang="scss" scoped>
+.grid:has(> .studio-wide-content) { grid-template-columns:minmax(0,1fr); }
 :global(html:has(.order-list-layout)), :global(body:has(.order-list-layout)) { min-width: 0; }
 
-@media (max-width: 1000px) {
-  :global(html:has(.order-detail-layout)), :global(body:has(.order-detail-layout)) { min-width: 0; }
-  .order-detail-layout { grid-template-columns: minmax(0, 1fr); height: 100dvh; }
-  .order-detail-layout > .project-navigation { display: none; }
+:global(html:has(.compact-workspace)), :global(body:has(.compact-workspace)) { min-width: 0; }
+.compact-workspace { grid-template-columns: minmax(0, 1fr); height: 100dvh; }
+.compact-workspace > .project-navigation { display: none; }
+.compact-workspace > .project-navigation.nav-open {
+  display: flex;
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(280px, 88vw);
+  z-index: 51;
 }
-
-@media (max-width: 700px) {
-  :global(html:has(.knowledge-base-layout)), :global(body:has(.knowledge-base-layout)), :global(html:has(.downloads-layout)), :global(body:has(.downloads-layout)), :global(html:has(.project-create-layout)), :global(body:has(.project-create-layout)) { min-width: 0; }
-  .knowledge-base-layout, .daily-tasks-layout, .downloads-layout, .agent-workbench-layout, .project-create-layout, .order-list-layout { grid-template-columns: minmax(0, 1fr); height: 100dvh; }
-  .knowledge-base-layout > .project-navigation, .daily-tasks-layout > .project-navigation, .downloads-layout > .project-navigation, .agent-workbench-layout > .project-navigation, .project-create-layout > .project-navigation, .order-list-layout > .project-navigation { display: none; }
-}
+.nav-backdrop { position: fixed; inset: 0; z-index: 50; background: rgb(15 23 42 / 20%); }
 </style>

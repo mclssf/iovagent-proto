@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import WorkspaceHeadingIcon from '../component/workspaceHeadingIcon.vue';
 import { Icon } from '@packages/icon';
 
 import { strokeIconPaths } from '../strokeIconPaths';
@@ -12,7 +13,7 @@ const { goPage } = useAgentWorkNav();
     <div class="overflow-hidden rounded-md border border-[#deded9] bg-white">
       <div class="flex h-12 items-center gap-2.5 border-b border-[#e2e2dc] px-4">
         <div class="flex h-7 w-7 items-center justify-center rounded-md bg-[#f2f2ef] text-slate-700">
-          <Icon :svg="strokeIconPaths.gauge" :size="16" />
+          <WorkspaceHeadingIcon :svg="strokeIconPaths.gauge" :size="16" />
         </div>
         <div>
           <h1 class="text-sm font-semibold leading-5 text-slate-950">统计归因</h1>

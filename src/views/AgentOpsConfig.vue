@@ -15,11 +15,13 @@ import type { DataEmployeeSkill as DataEmployee, LoginType } from '@/pinia/dataE
 import ToolManagement from './AgentOps/ToolManagement.vue';
 import AgentManagement from './AgentOps/AgentManagement.vue';
 import CustomerAgentManagement from './AgentOps/CustomerAgentManagement.vue';
+import HumanReview from './DigitalHumans/ReviewView.vue';
+import { useDigitalHumans } from '@/pinia/digitalHumans';
 import type { CustomerAgentTarget } from '@/pinia/customerAgents';
 
 import { strokeIconPaths } from './AgentWork/strokeIconPaths';
 
-type ConfigTab = 'employees' | 'skills' | 'tmsCustomers' | 'tools' | 'agents' | 'customers';
+type ConfigTab = 'employees' | 'skills' | 'tmsCustomers' | 'tools' | 'agents' | 'customers' | 'humanReview';
 
 interface ValidationResult {
   checkedAt: string;
@@ -31,6 +33,7 @@ interface ValidationResult {
 
 const store = agentWorkData();
 const opsStore = useAgentOpsStore();
+const humans = useDigitalHumans();
 const { skills: managedSkills, tools: managedTools, dataEmployeeSkills: dataEmployees } = storeToRefs(opsStore);
 const activeTab = ref<ConfigTab>('customers');
 const agentConfigPageOpen = ref(false);
@@ -133,6 +136,7 @@ const menuItems = computed<Array<{ badge?: number; desc: string; icon: string; i
   { id: 'agents', label: 'Agent 管理', desc: 'System Prompt、默认能力配置', icon: strokeIconPaths.bot },
   { id: 'tools', label: 'Tool 管理', desc: 'MCP 服务、内置API工具、加载范围', icon: strokeIconPaths.waypoints },
   { id: 'skills', label: 'Skill 管理', desc: '通用技能、分组、私有工具', icon: strokeIconPaths.settings },
+  { id: 'humanReview', label: '数字人发布审核', desc: '客户页面审核、发布与下线', icon: strokeIconPaths.panels, badge: humans.list.filter(r=>r.stage==='待审核').length },
 ]);
 const skillCategoryOptions: Array<'全部' | SkillCategory> = ['全部', '在途专家', '经营分析参谋', '运营助手', '运力与货源'];
 
@@ -582,7 +586,7 @@ function markTmsCustomerProcessed(customerId: string) {
 </script>
 
 <template>
-  <div class="flex h-screen flex-col overflow-hidden bg-[#f7f7f5] text-slate-900" :class="{ 'ops-catalog-screen': ['customers', 'agents', 'tools', 'skills', 'employees'].includes(activeTab) }">
+  <div class="flex h-screen flex-col overflow-hidden bg-[#f7f7f5] text-slate-900" :class="{ 'ops-catalog-screen': ['customers', 'agents', 'tools', 'skills', 'employees','humanReview'].includes(activeTab) }">
     <header v-if="!agentConfigPageOpen" class="flex h-14 shrink-0 items-center justify-between border-b border-[#deded9] bg-white px-5">
       <div class="flex min-w-0 items-center gap-3">
         <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[#deded9] bg-[#f7f7f5] text-slate-700">
@@ -828,6 +832,7 @@ function markTmsCustomerProcessed(customerId: string) {
           </div>
         </section>
 
+        <HumanReview v-else-if="activeTab === 'humanReview'" />
         <CustomerAgentManagement v-else-if="activeTab === 'customers'" :initial-target="customerToEdit" @edit-agent-default="editAgentDefault" @editing-change="updateAgentEditing" />
         <AgentManagement v-else-if="activeTab === 'agents'" :initial-agent-id="agentToEdit" @editing-change="updateAgentEditing" @manage-customers="activeTab = 'customers'" />
         <ToolManagement v-else-if="activeTab === 'tools'" @edit-skill="editSkillFromTool" @edit-customer-agent="editCustomerAgentFromTool" />

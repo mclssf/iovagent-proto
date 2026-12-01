@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import WorkspaceHeadingIcon from '../component/workspaceHeadingIcon.vue';
 import { Icon } from '@packages/icon';
 import { storeToRefs } from 'pinia';
 
@@ -27,7 +28,7 @@ const { goPage } = useAgentWorkNav();
       <div class="flex h-12 items-center justify-between gap-4 border-b border-[#e2e2dc] px-4">
         <div class="flex items-center gap-2.5">
           <div class="flex h-7 w-7 items-center justify-center rounded-md bg-[#f2f2ef] text-slate-700">
-            <Icon :svg="strokeIconPaths.settings" :size="16" />
+            <WorkspaceHeadingIcon :svg="strokeIconPaths.settings" :size="16" />
           </div>
           <div>
             <h1 class="text-sm font-semibold leading-5 text-slate-950">项目管理</h1>

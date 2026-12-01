@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import WorkspaceHeadingIcon from '../component/workspaceHeadingIcon.vue';
 import type { CargoPublication, StandardCargo } from '../interface';
 
 import { computed, onMounted, reactive, ref, watch } from 'vue';
@@ -171,7 +172,7 @@ onMounted(() => {
       <div class="flex min-h-12 items-center justify-between gap-4 border-b border-[#e2e2dc] px-4 py-2">
         <div class="flex items-center gap-2.5">
           <span class="flex h-7 w-7 items-center justify-center rounded-md bg-[#f2f2ef] text-slate-700">
-            <Icon :svg="strokeIconPaths.packageSearch" :size="16" />
+            <WorkspaceHeadingIcon :svg="strokeIconPaths.packageSearch" :size="16" />
           </span>
           <div>
             <h1 class="text-sm font-semibold leading-5 text-slate-950">我发布的货源</h1>

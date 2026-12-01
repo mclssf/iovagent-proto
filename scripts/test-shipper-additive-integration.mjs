@@ -23,6 +23,10 @@ try {
   assert.equal(work.projects.find(project => project.id === 'P001').total, 128);
   assert(work.cargoSources.length && work.cargoQuotes.length && work.privateCapacity.length);
   assert.deepEqual(work.currentProjectOrders, work.ordersSeed);
+  work.initializeWorkspace([], []);
+  work.switchProject(work.projects.find(project => project.id === 'P001'));
+  work.startExampleConversation('项目运单复核', [{role:'user',text:'请复核运单'}, {role:'agent',text:'正在核对运单。'}]);
+  const originalChatId = work.currentConversationId;
   const originalOrders = JSON.stringify(work.ordersSeed);
   const originalDates = [work.ordersStartDate, work.ordersEndDate];
   const originalMessages = JSON.stringify(work.agentMessages);
@@ -39,14 +43,15 @@ try {
   work.agentMessages.push({ role: 'agent', text: '旧问题需要补充', pendingPredictionPrompt: '旧参数' });
   const retainedCount = work.agentMessages.length;
   assert.equal(work.splitProjectConversation(), true);
-  assert.equal(work.agentMessages.length, retainedCount + 1);
+  assert.equal(work.agentMessages.length, 0);
+  assert.equal(work.recentConversations.find(c => c.id === originalChatId).messages.length, retainedCount);
   assert.deepEqual(work.activeChatContext, []);
   assert.equal(work.splitProjectConversation(), false);
   work.agentMessages.push({ role: 'agent', text: '', streaming: true });
   assert.equal(work.splitProjectConversation(), false, 'streaming output cannot be split');
   work.agentMessages.pop();
   work.persistActiveConversationMessages();
-  assert(memory.has('iovagent_project_chats_v1'));
+  assert(memory.has('iovagent:project-workspace:v1:local'));
   const tool = ops.tools.find(tool => tool.kind === 'code' && tool.outputs.length);
   const description = tool.description;
   ops.saveCodeTool(tool.id, `${description} 更新说明`, tool.outputs);

@@ -53,7 +53,8 @@ try {
   for (const timer of timers) if (!timer.cancelled) timer.callback();
   const created = work.agentMessages.find(message => message.dailyTaskId);
   const task = store.tasks.find(task => task.id === created.dailyTaskId);
-  assert.equal(task.projectId, '');
+  assert.equal(task.projectId, work.currentProjectId);
+  assert.equal(task.conversationId, work.currentConversationId);
   assert.deepEqual(task.agentDecision.historicalIndexes, [0]);
   assert.equal(task.runs[0].skills[0].name, '历史业务质量分析');
   assert.equal(task.runs[0].summary, undefined);

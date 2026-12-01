@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import WorkspaceHeadingIcon from '../component/workspaceHeadingIcon.vue';
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
@@ -545,9 +546,9 @@ onBeforeUnmount(() => {
     <div class="flex h-12 items-center justify-between gap-4 border-b border-[#eeeeec] bg-[#fcfcfc] px-4">
       <div class="flex items-center gap-2.5">
         <div class="flex h-7 w-7 items-center justify-center rounded-md bg-[#f2f2ef] text-slate-700">
-          <Icon :svg="strokeIconPaths.book" :size="16" />
+          <WorkspaceHeadingIcon :svg="strokeIconPaths.book" :size="16" />
         </div>
-        <h1 class="text-sm font-semibold leading-5 text-slate-950">我的知识库</h1>
+        <h1 class="text-sm font-semibold leading-5 text-slate-950">企业知识库</h1>
       </div>
     </div>
 

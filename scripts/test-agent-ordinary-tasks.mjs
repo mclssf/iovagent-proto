@@ -138,7 +138,7 @@ try {
   const taskMessage = work.agentMessages.find(message => message.dailyTaskId);
   assert(taskMessage);
   const automatic = caughtUp.tasks.find(item => item.id === taskMessage.dailyTaskId);
-  assert.equal(automatic.projectId, ''); assert.equal(automatic.origin, 'workbench'); assert.equal(automatic.attachments[0].rowCount, 120);
+  assert.equal(automatic.projectId, work.currentProjectId); assert.equal(automatic.origin, 'workbench'); assert.equal(automatic.attachments[0].rowCount, 120);
   globalThis.setTimeout = originalTimeout; globalThis.clearTimeout = originalClear;
   await writeFile('/tmp/iovagent-ordinary-120.xlsx', inputBytes);
   console.log('PASS: real Excel row counts, 100/101 boundary, 120 trajectory files inside ZIP, package-only downloads, no TXT output, legacy ZIP export, partial failures, stop/rerun, persistence, and visible workbench auto-routing.');

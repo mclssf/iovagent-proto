@@ -19,6 +19,11 @@ export function handleRouter(_routerList: any) {
         component: () => import('@/views/LoginAgent.vue'),
       },
       {
+        path: '/embed/digital-human/:id',
+        name: 'digital-human-embed',
+        component: () => import('@/views/DigitalHumans/EmbedView.vue'),
+      },
+      {
         path: '/agent-ops',
         name: 'agent-ops',
         component: () => import('@/views/AgentOpsConfig.vue'),
@@ -28,6 +33,16 @@ export function handleRouter(_routerList: any) {
         component: () => import('@/views/AgentWork/index.view.vue'),
         redirect: { name: 'agent-work-agent' },
         children: [
+          {
+            path: 'my-humans',
+            name: 'agent-work-humans',
+            component: () => import('@/views/DigitalHumans/StudioView.vue'),
+          },
+          {
+            path: 'digital-human/:id',
+            name: 'agent-work-installed-human',
+            component: () => import('@/views/DigitalHumans/InstalledView.vue'),
+          },
           {
             path: 'agent',
             name: 'agent-work-agent',
@@ -59,6 +74,11 @@ export function handleRouter(_routerList: any) {
             path: 'detail',
             name: 'agent-work-detail',
             component: () => import('@/views/AgentWork/views/orderDetail.view.vue'),
+          },
+          {
+            path: 'skills',
+            name: 'agent-work-skills',
+            component: () => import('@/views/AgentWork/views/skills.view.vue'),
           },
           {
             path: 'cargo-sources',

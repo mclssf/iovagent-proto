@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import WorkspaceHeadingIcon from '../component/workspaceHeadingIcon.vue';
 import { Icon } from '@packages/icon';
 import { storeToRefs } from 'pinia';
 import { computed, onMounted } from 'vue';
@@ -44,7 +45,7 @@ onMounted(() => {
       <div class="flex h-12 items-center justify-between gap-4 border-b border-[#e2e2dc] px-4">
         <div class="flex items-center gap-2.5">
           <div class="flex items-center justify-center text-slate-700">
-            <Icon :svg="strokeIconPaths.list" :size="16" />
+            <WorkspaceHeadingIcon :svg="strokeIconPaths.list" :size="16" />
           </div>
           <div>
             <h1 class="text-[13px] font-semibold leading-5 text-slate-950">

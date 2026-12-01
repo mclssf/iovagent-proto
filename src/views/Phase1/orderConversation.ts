@@ -25,7 +25,7 @@ export function projectOrderConversation(raw: string, projectId: string, orders:
   const mutation = /(?:改为|改成|更新为|修改为|标记为|设置为|确认发车|确认到达|确认完成|这单发车了)/.test(raw) && !/^(?:查|查询|查看|是否|看看)/.test(raw.trim());
   const hasSubject = /运单|这单|那单|订单|哪些车|未入网|LD260|WB-MON|[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-Z][A-Z0-9]{5,6}/i.test(raw) || orders.some(o => raw.toUpperCase().includes(o.id.toUpperCase()));
   if (!hasSubject || !mutation && !/查|看|哪些|多少|什么|状态|情况|未入网/.test(raw)) return null;
-  if (!projectId) return reply('请先进入项目智能体工作台，再查询或修改该项目运单。');
+  if (!projectId) return reply('请先选择项目，再查询或修改该项目的运单。');
   let matched = orders.filter(o => new RegExp(`(?:^|[^A-Z0-9-])${o.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[^A-Z0-9-])`, 'i').test(raw));
   const explicitId = /(?:LD\d+|WB-[A-Z0-9-]+|V\d+-WB\d+)/i.test(raw);
   const plate = raw.match(/[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-Z][A-Z0-9]{5,6}/i)?.[0];

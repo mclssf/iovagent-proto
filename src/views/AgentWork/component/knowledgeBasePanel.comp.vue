@@ -78,7 +78,7 @@ function getFileIcon(name: string) {
         :key="folder.id"
         type="button"
         class="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs text-slate-700 transition hover:bg-[#f7f7f5]"
-        @click="selectScope(folder.id === 'all' ? '@我的知识库' : `@${folder.name}`)"
+        @click="selectScope(folder.id === 'all' ? '@企业知识库' : `@${folder.name}`)"
       >
         <Icon :svg="strokeIconPaths.folder" :size="13" />
         <span class="truncate">{{ folder.name }}</span>

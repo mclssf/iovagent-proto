@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import WorkspaceHeadingIcon from '../component/workspaceHeadingIcon.vue';
 import type { AgentResultLink, ChatMessage, TimelineEvent } from '../interface';
 
 import { storeToRefs } from 'pinia';
@@ -26,7 +27,10 @@ import '../agentWorkspace.css';
 
 const store = agentWorkData();
 const dailyTasks = useAgentDailyTasks();
-const hasTaskRail = computed(() => store.workspaceMode === 'project' || dailyTasks.tasks.some(task => !task.projectId && ['ready', 'running', 'stopping'].includes(task.runs[0]?.status ?? '')));
+const hasTaskRail = computed(() => Boolean(store.currentConversationId && dailyTasks.tasks.some(task =>
+  task.projectId === store.currentProjectId && task.conversationId === store.currentConversationId &&
+  ['ready', 'running', 'stopping'].includes(task.runs[0]?.status ?? '')
+)));
 const ordinaryTask = (id: string) => dailyTasks.tasks.find((task) => task.id === id);
 function openOrdinaryTask(id: string) {
   const task = ordinaryTask(id);
@@ -272,7 +276,7 @@ function startDeferredWaybillImport(text: string, files: File[]) {
   const matchedProject = store.projects.find(
     (project) => text.includes(project.name) || text.includes(project.name.replace(/项目$/, '')),
   );
-  store.ensureConversationStarted();
+  store.ensureConversationStarted(raw);
   const next: ChatMessage[] = [...store.agentMessages, { role: 'user', text: raw }];
   store.startDelayedAgentProcess(
     next,
@@ -388,6 +392,7 @@ async function sendComposerMessage() {
       await sendAgent(text ? `${text}\n${attachmentText}` : attachmentText, attachments, files);
     } catch (error) { ElMessage.warning((error as Error).message); return; }
     finally { readingAttachments.value = false; }
+    if (readGeneration !== attachmentReadGeneration) return;
     uploadedFiles.value = [];
     agentInput.value = '';
     return;
@@ -459,10 +464,7 @@ const rightPanelTitle = computed(() => {
   if (isDefaultOverview.value) return '今日在途情况';
   return '今日在途预警处理结果';
 });
-const workspaceTitle = computed(() => {
-  if (store.workspaceMode === 'conversation') return store.currentConversation?.title || '新对话';
-  return '智能体工作台';
-});
+const workspaceTitle = computed(() => store.currentConversation?.title || '新对话');
 const isDynamicRightPanel = computed(() => isExternalH5Panel.value || isAnalysisReportPanel.value);
 const isRightPanelRendered = computed(
   () => isRightPanelVisible.value && isDynamicRightPanel.value,
@@ -739,6 +741,7 @@ function clearEventPanelMap() {
 }
 
 onMounted(() => {
+  if (!store.currentConversationId && store.agentInput) nextTick(()=>composerTextareaRef.value?.focus());
   document.addEventListener('click', closeComposerMenusOnOutside);
   document.addEventListener('keydown', closeTaskCardOnEscape);
   conversationResizeObserver = new ResizeObserver(() => {
@@ -768,7 +771,6 @@ watch(
   agentMessages,
   () => {
     scrollAgentMessagesToBottom();
-    store.persistActiveConversationMessages();
   },
   { deep: true },
 );
@@ -821,14 +823,13 @@ onBeforeUnmount(() => {
       <div class="agent-workspace-header flex h-12 shrink-0 items-center justify-between gap-4 border-b border-[#eeeeec] bg-[#fcfcfc] px-4">
         <div class="flex min-w-0 items-center gap-2.5">
           <div class="flex h-7 w-7 items-center justify-center rounded-md bg-[#f2f2ef] text-slate-700">
-            <Icon :svg="strokeIconPaths.msg" :size="16" />
+            <WorkspaceHeadingIcon :svg="strokeIconPaths.msg" :size="16" />
           </div>
           <div class="min-w-0">
             <h1 class="max-w-[420px] truncate text-sm font-semibold leading-5 text-slate-950">{{ workspaceTitle }}</h1>
           </div>
         </div>
         <div class="flex shrink-0 items-center gap-2">
-        <button v-if="store.workspaceMode === 'project'" type="button" class="inline-flex items-center gap-1.5 rounded-md border border-[#deded9] bg-[#f7f7f5] px-2.5 py-1.5 text-xs text-slate-700 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40" :disabled="store.isChatOutputBusy || !store.activeChatContext.length" aria-label="开始新对话" title="保留历史消息，后续提问不带入此前聊天记录" @click="store.splitProjectConversation()"><Icon :svg="strokeIconPaths.edit" :size="15" /><span class="hidden md:inline">开始新对话</span></button>
         <button v-if="hasTaskRail" ref="taskToggleRef" type="button" class="agent-task-toggle" aria-label="任务执行" title="任务执行" :aria-expanded="isTaskCardOpen" aria-controls="project-task-card" @click="isTaskCardOpen = !isTaskCardOpen">
           <Icon :svg="strokeIconPaths.file" :size="15" /><span>任务执行</span>
         </button>
@@ -1125,7 +1126,7 @@ onBeforeUnmount(() => {
       </div>
       </div>
       <aside v-if="hasTaskRail" id="project-task-card" ref="taskRailRef" class="agent-task-rail" :class="{ 'is-open': isTaskCardOpen }" aria-label="任务执行">
-        <ProjectMonitors :key="store.workspaceMode + store.currentProjectId" :project-id="store.workspaceMode === 'project' ? store.currentProjectId : ''" />
+        <ProjectMonitors :project-id="store.currentProjectId" :conversation-id="store.currentConversationId" />
       </aside>
       </div>
     </div>

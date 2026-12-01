@@ -38,7 +38,8 @@ import { restoreOrdinaryTaskProjects } from './ordinaryTaskPersistence';
 import { hasVehiclePredictionIntent, vehiclePredictionSkill } from '@/views/AgentWork/vehiclePredictionSkill';
 import { runPredictionDemo, runWaybillAuthenticityDemo, runWaybillTraceVerifierDemo, runStopRiskAnalysisDemo } from '@/views/AgentWork/vehiclePredictionDemo';
 import { cleanOutputValue } from '@/views/AgentWork/outputWording';
-import { activeConversationContext, conversationBusy, restoreProjectChats, persistProjectChats } from '@/views/AgentWork/conversationSegments';
+import { activeConversationContext, conversationBusy, restoreProjectChats } from '@/views/AgentWork/conversationSegments';
+import { claimLegacyChats, defaultWorkspaceProject, readWorkspace, saveWorkspace, snapshotMessages, workspaceId, workspaceUser } from '@/views/AgentWork/projectWorkspace';
 import shipperMonitorSource from '@/views/AgentWork/shipperMonitorOrders.json';
 
 const predictionProjectId = 'PSC-PREDICTION';
@@ -1465,6 +1466,7 @@ export const agentWorkData = defineStore('agentWork', {
       ordersEndDate: defaultOrdersDateRange.end,
       projects: restoreMonitoringProjects(restoreOrdinaryTaskProjects(restoreMailboxProjects([...projectsSeed, ...shipperScenarioProjects, monitoringProject]))).map((project) => ({ ...project, skillIds: ensureRequiredMonitorSkills(migrateCapacitySkillIds(project.skillIds ?? [])) })) as Project[],
       projectChats,
+      workspaceOwner: '', defaultProjectId: '', composerSession: 0, lastChat: {} as Record<string,string>, blankDrafts: {} as Record<string,string>,
       scenarioOrders: { PSC2: shipperMonitorOrders } as Record<string, Order[]>,
       ordersDateRangeBeforeScenario: null as { start: string; end: string } | null,
       recentConversations: conversationSeeds.map((conversation) => ({
@@ -1544,7 +1546,7 @@ export const agentWorkData = defineStore('agentWork', {
       const monitoring = usePhase1();
       const tracked = monitoring.orders.filter(order => order.projectId === state.currentProjectId);
       const records = tracked.map(order => monitoringOrder(order, monitoring.anomalies.filter(item => item.orderId === order.id && item.status === 'active').map(item => item.kind), monitoring.events.some(event => event.orderId === order.id && event.assessment?.verdict === 'reasonable')));
-      if (state.currentProjectId === monitoringProject.id) return records;
+      if (state.currentProjectId === monitoringProject.id || state.currentProjectId === state.defaultProjectId) return records;
       return shipperScenarioProjects.some(project => project.id === state.currentProjectId)
         ? [...(state.scenarioOrders[state.currentProjectId] ?? []), ...records]
         : [...state.ordersSeed, ...records];
@@ -1556,7 +1558,7 @@ export const agentWorkData = defineStore('agentWork', {
       return state.projects.find((p) => p.id === state.currentProjectId) ?? state.projects[0]!;
     },
     currentConversation(state): AgentConversation | null {
-      return state.recentConversations.find((conversation) => conversation.id === state.currentConversationId) ?? null;
+      return state.recentConversations.find(c => c.id === state.currentConversationId && c.projectId === state.currentProjectId) ?? null;
     },
     ordersFiltered(state): Order[] {
       return this.currentProjectOrders.filter(
@@ -1891,93 +1893,108 @@ export const agentWorkData = defineStore('agentWork', {
       ];
       ElMessage.success(`演示：已从 ${fileName} 导入 1 条熟车运力`);
     },
-    persistActiveConversationMessages() {
-      if (this.workspaceMode === 'project') {
-        const saved = cloneChatMessages(this.agentMessages).map(message =>
-          message.streaming || message.status === '处理中'
-            ? { ...message, streaming: false, status: '已中断', text: message.text || '上次输出已中断，请重新提问。' }
-            : message,
-        );
-        this.projectChats[this.currentProjectId] = saved;
-        persistProjectChats(this.projectChats);
-        return;
+    initializeWorkspace(skillIds:string[], examples:Omit<AgentConversation,'projectId'>[]) {
+      const user=workspaceUser();
+      if(this.workspaceOwner===user)return;
+      if(this.workspaceOwner){clearAgentProcessTimers();this.$reset();}
+      this.workspaceOwner=user;
+      const saved=readWorkspace(user);
+      const initial=defaultWorkspaceProject(skillIds,saved?.defaultId);
+      this.defaultProjectId=initial.id;
+      const projects=this.projects.filter(p=>!p.id.startsWith('PDEFAULT-') && (!saved || saved.projects.some(item=>item.id===p.id)));
+      for(const item of saved?.projects || []){
+        const index=projects.findIndex(p=>p.id===item.id);
+        if(index>=0)projects[index]={...projects[index]!,...item};
+        else projects.push({...item,tmsUrl:'项目技能',tmsUser:''});
       }
-      if (this.workspaceMode !== 'conversation' || !this.currentConversationId) return;
-      this.recentConversations = this.recentConversations.map((conversation) =>
-        conversation.id === this.currentConversationId
-          ? {
-              ...conversation,
-              messages: cloneChatMessages(this.agentMessages),
-              updatedAt: '刚刚',
-            }
-          : conversation,
-      );
+      const home={...initial,...projects.find(p=>p.id===this.defaultProjectId)};
+      this.projects=[home,...projects.filter(p=>p.id!==home.id)];
+      this.lastChat=saved?.lastChat || {};
+      this.blankDrafts=saved?.blankDrafts || {};
+      const legacy: Record<string, ChatMessage[]> = this.projectChats;
+      const imported = !saved && Object.keys(legacy).length && claimLegacyChats(user)
+        ? Object.entries(legacy).flatMap(([projectId, messages]) => {
+          const first = messages.find(m => m.role === 'user');
+          return first && projects.some(p => p.id === projectId)
+            ? [{id:'legacy:'+projectId, projectId, title:first.text.slice(0,40), updatedAt:'', messages}] : [];
+        }) : [];
+      for (const c of imported) this.lastChat[c.projectId]=c.id;
+      this.recentConversations=saved?.conversations ?? [
+        ...imported,
+        ...examples.map(c=>({...c,projectId:home.id,messages:cloneChatMessages(c.messages)})),
+      ];
+      this.currentProjectId=this.projects.find(p=>p.id===saved?.selected)?.id || home.id;
+      this.restoreProjectSession();
+      this.persistWorkspace();
     },
-    startNewConversation() {
-      clearAgentProcessTimers();
+    persistWorkspace() {
+      if(!this.workspaceOwner)return;
+      saveWorkspace(this.workspaceOwner,{defaultId:this.defaultProjectId,selected:this.currentProjectId,lastChat:this.lastChat,
+        blankDrafts:this.blankDrafts,conversations:this.recentConversations,projects:this.projects.map(({tmsUrl,tmsUser,...p})=>p)});
+    },
+    persistActiveConversationMessages() {
+      const c=this.currentConversation;
+      if(c && c.projectId===this.currentProjectId){c.messages=snapshotMessages(this.agentMessages); c.draft=this.agentInput;}
+      else if(!this.currentConversationId)this.blankDrafts[this.currentProjectId]=this.agentInput;
+      this.persistWorkspace();
+    },
+    restoreProjectSession() {
+      this.composerSession++;
+      this.workspaceMode='project';
+      const c=this.recentConversations.find(c=>c.id===this.lastChat[this.currentProjectId] && c.projectId===this.currentProjectId);
+      this.currentConversationId=c?.id || '';
+      this.agentMessages=c?cloneChatMessages(c.messages):[];
+      this.agentInput=c ? c.draft || '' : this.blankDrafts[this.currentProjectId] || '';
+      this.rightPanel='overview';
+    },
+    startNewConversation(prompt='') {
       this.persistActiveConversationMessages();
-      this.workspaceMode = 'conversation';
-      this.currentConversationId = '';
-      this.agentMessages = [];
-      this.agentInput = '';
-      this.rightPanel = 'overview';
-    },
-    openConversation(conversationId: string) {
-      this.persistActiveConversationMessages();
-      const conversation = this.recentConversations.find((item) => item.id === conversationId);
-      if (!conversation) return;
+      this.composerSession++;
       clearAgentProcessTimers();
-      this.workspaceMode = 'conversation';
-      this.currentConversationId = conversation.id;
-      this.agentMessages = cloneChatMessages(conversation.messages);
-      this.agentInput = '';
-      this.rightPanel = 'overview';
+      this.workspaceMode='project';
+      this.currentConversationId='';
+      this.lastChat[this.currentProjectId]='';
+      this.agentMessages=[];
+      this.blankDrafts[this.currentProjectId]=this.agentInput=prompt;
+      this.rightPanel='overview';
+      this.persistWorkspace();
     },
-    renameConversation(conversationId: string, title: string) {
-      const normalizedTitle = title.trim();
-      if (!normalizedTitle) return;
-      this.recentConversations = this.recentConversations.map((conversation) =>
-        conversation.id === conversationId ? { ...conversation, title: normalizedTitle } : conversation,
-      );
+    openConversation(id:string) {
+      const c=this.recentConversations.find(c=>c.id===id && c.projectId===this.currentProjectId);
+      if(!c || this.currentConversationId===id)return;
+      this.persistActiveConversationMessages();
+      clearAgentProcessTimers();
+      this.lastChat[this.currentProjectId]=id;
+      this.restoreProjectSession();
+      this.persistWorkspace();
     },
-    deleteConversation(conversationId: string) {
-      if (!this.recentConversations.some((conversation) => conversation.id === conversationId)) return false;
-      const isCurrentConversation = this.workspaceMode === 'conversation' && this.currentConversationId === conversationId;
-      this.recentConversations = this.recentConversations.filter((conversation) => conversation.id !== conversationId);
-      if (isCurrentConversation) this.startNewConversation();
+    renameConversation(id:string,title:string) {
+      const c=this.recentConversations.find(c=>c.id===id && c.projectId===this.currentProjectId);
+      if(c && title.trim()){c.title=title.trim();this.persistWorkspace();}
+    },
+    deleteConversation(id:string) {
+      if(!this.recentConversations.some(c=>c.id===id && c.projectId===this.currentProjectId))return false;
+      this.recentConversations=this.recentConversations.filter(c=>c.id!==id);
+      if(this.currentConversationId===id)this.startNewConversation();
+      else this.persistWorkspace();
       return true;
     },
-    ensureExampleConversation(conversationId: string, title: string, messages: ChatMessage[]) {
-      if (this.recentConversations.some((conversation) => conversation.id === conversationId)) return;
-      this.recentConversations = [
-        {
-          id: conversationId,
-          title,
-          updatedAt: '刚刚',
-          messages: cloneChatMessages(messages).map(message => message.role === 'agent' ? { ...message, text: `演示案例：${message.text ?? ''}` } : message),
-        },
-        ...this.recentConversations,
-      ];
+    ensureExampleConversation(id:string,title:string,messages:ChatMessage[]) {
+      if(!this.recentConversations.some(c=>c.id===id))this.recentConversations.unshift({id,title,projectId:this.currentProjectId,messages:cloneChatMessages(messages),updatedAt:'刚刚'});
     },
-    startExampleConversation(title: string, messages: ChatMessage[]) {
-      this.startNewConversation();
-      const conversationId = `C${Date.now()}`;
-      this.ensureExampleConversation(conversationId, title, messages);
-      this.openConversation(conversationId);
+    startExampleConversation(title:string,messages:ChatMessage[]) {
+      const id=workspaceId();
+      this.ensureExampleConversation(id,title,messages);this.openConversation(id);
     },
-    ensureConversationStarted() {
-      if (this.workspaceMode !== 'conversation' || this.currentConversationId) return;
-      const conversationId = `C${Date.now()}`;
-      this.recentConversations = [
-        {
-          id: conversationId,
-          title: '对第一项对话的总结',
-          updatedAt: '刚刚',
-          messages: [],
-        },
-        ...this.recentConversations,
-      ];
-      this.currentConversationId = conversationId;
+    ensureConversationStarted(text=this.agentInput) {
+      const c=this.currentConversation;
+      if(c && c.projectId===this.currentProjectId){
+        this.recentConversations=[c,...this.recentConversations.filter(item=>item.id!==c.id)];c.updatedAt='刚刚';return;
+      }
+      const id=workspaceId();
+      this.recentConversations.unshift({id,projectId:this.currentProjectId,title:text.trim().split('\n')[0]?.slice(0,40) || '新对话',updatedAt:'刚刚',messages:[]});
+      this.lastChat[this.currentProjectId]=this.currentConversationId=id;
+      this.blankDrafts[this.currentProjectId]='';
     },
     submitTmsSyncCustomer(payload: Pick<TmsSyncCustomer, 'account' | 'enterpriseCid' | 'password' | 'systemUrl' | 'userPhone'>) {
       const now = new Date();
@@ -2048,15 +2065,12 @@ export const agentWorkData = defineStore('agentWork', {
         const dates = usePhase1().orders.filter(order => order.projectId === p.id).map(order => dateText(order.createdAt).slice(0, 10)).sort();
         if (dates.length) { this.ordersStartDate = dates[0]!; this.ordersEndDate = dates.at(-1)!; }
       }
-      const tracked = usePhase1().orders.filter(order => order.projectId === p.id);
-      const welcome: ChatMessage[] = p.id === monitoringProject.id ? [{ role: 'agent', text: `本项目已接入 ${tracked.length} 条运单，${tracked.filter(order => order.session === 'active').length} 条正在监听；${new Set(usePhase1().anomalies.filter(item => item.status === 'active' && tracked.some(order => order.id === item.orderId)).map(item => item.orderId)).size} 条运单存在高风险异常。` }] : shipperScenarioProjects.some(project => project.id === p.id) ? [] : projectWelcomeMessages;
-      this.agentMessages = cloneChatMessages(this.projectChats[p.id] ?? welcome);
+      this.restoreProjectSession();
       if (p.id === 'PSC2') {
         this.ordersStartDate = '2026-08-01';
         this.ordersEndDate = '2026-08-01';
       }
-      this.agentInput = '';
-      this.rightPanel = 'overview';
+      this.persistWorkspace();
       ElMessage.success(`已切换到：${p.name}`);
     },
     openAddProjectModal() {
@@ -2131,8 +2145,8 @@ export const agentWorkData = defineStore('agentWork', {
     addSkillProject(name: string, skillNames: string[], skillIds: string[], mailbox?: ProjectMailbox, authorizedDataSkillIds?: string[]) {
       const projectId = `P${crypto.randomUUID()}`;
       const skillSummary = skillNames.length > 0 ? skillNames.join(' / ') : '内置技能';
-      this.workspaceMode = 'project';
-      this.currentConversationId = '';
+      this.persistActiveConversationMessages();
+      clearAgentProcessTimers();
       this.projects = [
         {
           id: projectId,
@@ -2152,6 +2166,8 @@ export const agentWorkData = defineStore('agentWork', {
         ...this.projects,
       ];
       this.currentProjectId = projectId;
+      this.restoreProjectSession();
+      this.persistWorkspace();
       persistMailboxProjects(this.projects);
       useAgentDailyTasks().syncProjects(this.projects, this.ordersSeed);
       ElMessage.success('项目创建成功');
@@ -2159,8 +2175,8 @@ export const agentWorkData = defineStore('agentWork', {
     },
     updateSkillProject(projectId: string, name: string, skillNames: string[], skillIds: string[], mailbox?: ProjectMailbox, authorizedDataSkillIds?: string[]) {
       const skillSummary = skillNames.length > 0 ? skillNames.join(' / ') : '内置技能';
-      this.workspaceMode = 'project';
-      this.currentConversationId = '';
+      this.persistActiveConversationMessages();
+      clearAgentProcessTimers();
       this.projects = this.projects.map((project) =>
         project.id === projectId
           ? {
@@ -2176,18 +2192,21 @@ export const agentWorkData = defineStore('agentWork', {
           : project,
       );
       this.currentProjectId = projectId;
+      this.restoreProjectSession();
+      this.persistWorkspace();
       persistMailboxProjects(this.projects);
       useAgentDailyTasks().syncProjects(this.projects, this.ordersSeed);
       ElMessage.success('项目已更新');
     },
     removeProjectAt(index: number) {
+      if(this.projects[index]?.id===this.defaultProjectId){ElMessage.warning('默认项目不能删除');return;}
       if(this.projects[index]?.id===useLingdongSync().defaultProjectId){ElMessage.warning('请先将其他项目设为默认项目，再删除此项目');return;}
 
       this.projects = this.projects.filter((_, idx) => idx !== index);
       persistMailboxProjects(this.projects);
       useAgentDailyTasks().syncProjects(this.projects, this.ordersSeed);
       if (!this.projects.find((p) => p.id === this.currentProjectId)) {
-        this.currentProjectId = this.projects[0]?.id ?? '';
+        if(this.projects[0])this.switchProject(this.projects[0]);
       }
       ElMessage.success('项目已删除');
     },
@@ -2209,7 +2228,7 @@ export const agentWorkData = defineStore('agentWork', {
       clearAgentProcessTimers();
       const raw = text ?? this.agentInput;
       if (!raw.trim()) return;
-      this.ensureConversationStarted();
+      this.ensureConversationStarted(raw);
       const shownInput=/^(?:确认更新|取消更新) UPDATE-/.test(raw)?(raw.startsWith('确认')?'确认更新运单状态':'取消本次状态更新'):raw;
       const next: ChatMessage[] = [...this.agentMessages, { role: 'user', text: shownInput }];
       if(!attachments.length){
@@ -2280,7 +2299,7 @@ export const agentWorkData = defineStore('agentWork', {
         const historicalCount = agentDecision.historicalIndexes.length;
         const count = agentDecision.waybillRows;
         const projectId = this.workspaceMode === 'project' ? this.currentProjectId : '';
-        const conversationId = this.workspaceMode === 'conversation' ? this.currentConversationId : undefined;
+        const conversationId = this.currentConversationId || undefined;
         this.startDelayedAgentProcess(next, {
           role: 'agent', title: historicalCount ? '识别历史运单处理任务' : '识别批量运单处理任务', progressMode: true, text: '正在调用 Excel 解析 Skill，检查运单时间与处理数量。',
           steps: [
@@ -2305,7 +2324,7 @@ export const agentWorkData = defineStore('agentWork', {
           try {
             const taskId = useAgentDailyTasks().saveTask(this.workspaceMode === 'project' ? this.currentProjectId : '', {
               name: '', trigger: 'once', prompt: asyncPrompt, attachments,
-            }, undefined, { origin: 'workbench', conversationId: this.workspaceMode === 'conversation' ? this.currentConversationId : undefined });
+            }, undefined, { origin: 'workbench', conversationId: this.currentConversationId || undefined });
             this.agentMessages = [...next, { role: 'agent', text: `已识别需要调用“${asyncTool.name}”异步工具，已创建普通任务。\n文字结果和文件包将保存在“做任务”与“下载”，你可以继续当前对话。`, dailyTaskId: taskId }];
           } catch (error) {
             this.agentMessages = [...next, { role: 'agent', text: `普通任务未创建：${(error as Error).message}。` }];
@@ -2584,12 +2603,9 @@ export const agentWorkData = defineStore('agentWork', {
         agentProcessTimers.push(timer);
       });
     },
-    splitProjectConversation(now = Date.now()) {
+    splitProjectConversation() {
       if (this.workspaceMode !== 'project' || this.isChatOutputBusy || !this.activeChatContext.length) return false;
-      this.agentMessages.push({ role: 'agent', text: '已为您开启新对话，后续提问不会带入此前聊天记录。', sessionDivider: { reason: 'manual', createdAt: now } });
-      this.agentInput = '';
-      this.rightPanel = 'overview';
-      this.persistActiveConversationMessages();
+      this.startNewConversation();
       return true;
     },
     syncPredictionOrders(message: ChatMessage) {
