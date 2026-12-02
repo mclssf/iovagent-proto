@@ -106,6 +106,12 @@ export function handleRouter(_routerList: any) {
             component: () => import('@/views/AgentWork/views/knowledgeBase.view.vue'),
             props: { emptyMode: true },
           },
+          {
+            // 运单审核（V2.7.1）：从知识库二级页签搬出，成为「项目」分组下的独立整页
+            path: 'waybill-audit',
+            name: 'agent-work-waybill-audit',
+            component: () => import('@/views/AgentWork/views/waybillAudit.view.vue'),
+          },
         ],
       },
     ],

@@ -24,6 +24,7 @@ export const agentWorkRouteName: Record<PageId, string> = {
   downloads: 'agent-work-downloads',
   knowledgeBase: 'agent-work-knowledge-base',
   knowledgeBaseEmpty: 'agent-work-knowledge-base-empty',
+  waybillAudit: 'agent-work-waybill-audit',
 };
 
 export function useAgentWorkNav() {

@@ -1,0 +1,12 @@
+{
+  "//": "专用于类型检查的配置。根 tsconfig.json 有两个存量错误会让 vue-tsc 直接罢工（TS2688 mapbox-gl 隐式类型库缺失、TS6305 vite.config.ts 同时属于根项目与 composite 引用项目），结果是一个源文件都没检查就退出码 2。本配置去掉 vite.config.ts 与 references、并显式声明 types 关掉隐式 @types 扫描，让 vue-tsc 真正检查 src 下的 .ts/.vue。用法：pnpm exec vue-tsc --noEmit -p tsconfig.typecheck.json",
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["vite/client"],
+    "noEmit": true,
+    "composite": false,
+    "incremental": false
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.vue"],
+  "references": []
+}

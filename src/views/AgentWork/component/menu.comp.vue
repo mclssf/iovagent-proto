@@ -312,6 +312,8 @@ const projectNavs: { icon: string; id: PageId; label: string }[] = [
   { id: 'dailyTasks', label: '做任务', icon: strokeIconPaths.file },
   { id: 'orders', label: '运单列表', icon: strokeIconPaths.list },
   { id: 'risk', label: '异常运单列表', icon: strokeIconPaths.shield },
+  // 运单审核（V2.7.1）：与「异常运单列表」同级、位于其下方
+  { id: 'waybillAudit', label: '运单审核', icon: strokeIconPaths.scanText },
 ];
 
 const capacityProjectNavs: Array<{ icon: string; id: PageId; label: string; skillIds: string[] }> = [

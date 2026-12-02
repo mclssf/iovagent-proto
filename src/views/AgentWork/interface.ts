@@ -114,7 +114,8 @@ export type PageId =
   | 'orders'
   | 'projectCreate'
   | 'projects'
-  | 'risk';
+  | 'risk'
+  | 'waybillAudit';
 export type Tone = 'blue' | 'gray' | 'green' | 'orange' | 'purple' | 'red';
 
 export type CargoSourceType = '客户系统' | 'Excel导入';
