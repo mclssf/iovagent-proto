@@ -15,7 +15,7 @@ import { badgeToneClass, projectStatusTone } from '../utils';
 
 const store=agentWorkData(),route=useRoute(),router=useRouter();
 const { goPage } = useAgentWorkNav();
-const { installed } = useMyHumans();
+const { installed,installedEdition } = useMyHumans();
 function openInstalled(id:string) {
   emit('navigate');
   router.push({name:'agent-work-installed-human',params:{id}});
@@ -250,7 +250,7 @@ function logout() {
           </button>
           <button v-for="r in installed" :key="r.id" type="button" class="nav-entry nav-secondary"
             :aria-current="route.name==='agent-work-installed-human' && route.params.id===r.id ? 'page' : undefined" @click="openInstalled(r.id)">
-            <Icon :svg="strokeIconPaths.bot" :size="16"/><span class="min-w-0 flex-1 truncate text-left">{{(r.published || r.candidate)?.design.name}}</span><small v-if="!r.published">预览</small>
+            <Icon :svg="strokeIconPaths.panels" :size="16"/><span class="min-w-0 flex-1 truncate text-left">{{installedEdition(r)?.design.name}}</span><small v-if="installedEdition(r)!==r.published">预览</small>
           </button>
           <button type="button" class="nav-entry nav-secondary" :aria-current="isNavActive('downloads') ? 'page' : undefined" @click="goNav('downloads')">
             <Icon :svg="strokeIconPaths.download" :size="16"/>下载

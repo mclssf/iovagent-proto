@@ -14,7 +14,12 @@ export const useDigitalHumans=defineStore('digitalHumans',()=>{
       const r=JSON.parse(raw) as DigitalHuman & {deleted?:boolean};
       if(r.id!==id)return;
       if(r.deleted){delete records.value[id];removed.value[id]=true;}
-      else if(r.draft?.projectId && Array.isArray(r.draft.boards))records.value[id]=r;
+      else if(r.draft?.projectId && Array.isArray(r.draft.boards)){
+        // Normalize legacy stages on read, without submitting or modifying stored editions.
+        if(String(r.stage)==='草稿')r.stage='待提交';
+        if(String(r.stage)==='待审核')r.stage='已提交';
+        records.value[id]=r;
+      }
     } catch { /* Ignore malformed or incompatible records. */ }
   }
   try {for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k?.startsWith(prefix))read(k);}} catch { /* Storage may be unavailable in a third-party frame. */ }
@@ -32,23 +37,21 @@ export const useDigitalHumans=defineStore('digitalHumans',()=>{
   }
   function create(owner:string,cid:string,design:Design,messages:DigitalHuman['messages']=[]){
     if(!design.name.trim() || !design.projectId || !owner || !cid)throw Error('请先填写名称并选择项目。');
-    return write({id:uid(),owner,cid,draft:copy(design),stage:'草稿',messages:copy(messages),updated:now()});
+    return write({id:uid(),owner,cid,draft:copy(design),stage:'待提交',messages:copy(messages),updated:now()});
   }
   function edit(id:string,fn:(r:DigitalHuman)=>void){
-    const r=current(id);if(r.stage!=='草稿')throw Error('请先进入修改状态。');
+    const r=current(id);if(r.stage!=='待提交')throw Error('请先进入修改状态。');
     fn(r);return write(r);
   }
-  function confirm(id:string){
-    const r=current(id);if(r.stage!=='草稿')throw Error('方案状态已变化。');
-    r.candidate={design:copy(r.draft),version:(r.published?.version??0)+1,at:now()};r.stage='待提交';return write(r);
-  }
   function revise(id:string){
-    const r=current(id);if(r.stage==='待审核')throw Error('审核中的版本不能修改。');
-    r.candidate=undefined;r.stage='草稿';return write(r);
+    const r=current(id);if(r.stage==='已提交')throw Error('审核中的版本不能修改。');
+    r.candidate=undefined;r.stage='待提交';return write(r);
   }
   function submit(id:string){
-    const r=current(id);if(r.stage!=='待提交'||!r.candidate)throw Error('请先确认方案。');
-    r.stage='待审核';r.feedback='';return write(r);
+    const r=current(id);if(r.stage!=='待提交')throw Error('页面状态已变化，请重新查看。');
+    if(!r.draft.boards.length)throw Error('请先描述需要创建的功能页面。');
+    r.candidate={design:copy(r.draft),version:(r.published?.version??0)+1,at:now()};
+    r.stage='已提交';r.feedback='';return write(r);
   }
   function takeOffline(id:string,owner:string,cid:string,updated:string){
     const r=current(id);
@@ -71,11 +74,11 @@ export const useDigitalHumans=defineStore('digitalHumans',()=>{
     return markOffline(r,operator);
   }
   function review(id:string,candidateAt:string,reviewer:string,approved:boolean,note=''){
-    const r=current(id);if(r.stage!=='待审核'||r.candidate?.at!==candidateAt)throw Error('审核版本已变化，请重新查看。');
+    const r=current(id);if(r.stage!=='已提交'||r.candidate?.at!==candidateAt)throw Error('审核版本已变化，请重新查看。');
     if(!approved&&!note.trim())throw Error('请填写退回原因。');
     r.candidate.reviewedBy=reviewer;r.candidate.reviewedAt=now();
     if(approved){r.published=copy(r.candidate);delete r.offlineAt;delete r.offlineBy;}
     r.stage=approved?'已发布':'已退回';r.reviewer=reviewer;r.feedback=note.trim();return write(r);
   }
-  return {records,removed,list,create,edit,confirm,revise,submit,review,takeOffline,unpublish,deleteOffline};
+  return {records,removed,list,create,edit,revise,submit,review,takeOffline,unpublish,deleteOffline};
 });

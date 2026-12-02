@@ -11,6 +11,12 @@
   if (url.origin !== new URL(tag.src).origin || !/^https?:$/.test(url.protocol)) return;
   const frame = supplied || document.createElement('iframe');
   if (!frame.title) frame.title = '项目数字人';
+  // Previously issued page snippets included this loader too. Keep those pages inline.
+  if (!(url.pathname + url.hash.split('#release=')[0]).includes('/embed/project-chat/')) {
+    frame.style.cssText = 'display:block;width:100%;height:600px;border:0';
+    if (!supplied) {frame.src=url.href;tag.before(frame);}
+    return;
+  }
   frame.style.cssText = 'position:fixed;right:12px;bottom:12px;border:0;background:transparent;z-index:9998;color-scheme:light;max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px)';
   frame.referrerPolicy = 'strict-origin-when-cross-origin';
   function size(open) {

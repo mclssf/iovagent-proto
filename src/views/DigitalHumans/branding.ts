@@ -23,7 +23,7 @@ export async function readHostTheme(source:string) {
     const radius=Number(css.match(/(?:--(?:el-border-radius-base|radius)|border-radius)\s*:\s*(\d{1,2})px/i)?.[1]??8);
     const compact=/--density\s*:\s*compact/i.test(css)||/font-size\s*:\s*(?:11|12)px/i.test(css);
     return {url:url.origin+url.pathname,color,radius:Math.min(12,radius),compact};
-  } catch {throw Error('未读取到可用主题色。请确认目标网页允许跨域访问，或手动选择配色。');}
+  } catch {throw Error('未读取到可用主题色。请确认目标网页允许跨域访问，或在编排对话中指定主题色。');}
   finally {clearTimeout(timer);}
 }
 export async function logoFile(file:File) {

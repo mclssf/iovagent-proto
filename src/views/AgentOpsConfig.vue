@@ -136,7 +136,7 @@ const menuItems = computed<Array<{ badge?: number; desc: string; icon: string; i
   { id: 'agents', label: 'Agent 管理', desc: 'System Prompt、默认能力配置', icon: strokeIconPaths.bot },
   { id: 'tools', label: 'Tool 管理', desc: 'MCP 服务、内置API工具、加载范围', icon: strokeIconPaths.waypoints },
   { id: 'skills', label: 'Skill 管理', desc: '通用技能、分组、私有工具', icon: strokeIconPaths.settings },
-  { id: 'humanReview', label: '数字人发布审核', desc: '客户页面审核、发布与下线', icon: strokeIconPaths.panels, badge: humans.list.filter(r=>r.stage==='待审核').length },
+  { id: 'humanReview', label: '数字人发布审核', desc: '客户页面审核、发布与下线', icon: strokeIconPaths.panels, badge: humans.list.filter(r=>r.stage==='已提交').length },
 ]);
 const skillCategoryOptions: Array<'全部' | SkillCategory> = ['全部', '在途专家', '经营分析参谋', '运营助手', '运力与货源'];
 

@@ -12,7 +12,7 @@ function suggest(title:string){
   nextTick(()=>field.value?.focus());
 }
 function submit(){
-  if(!props.pending&&(name.value.trim()||request.value.trim())&&project.value)
+  if(!props.pending&&request.value.trim()&&project.value)
     emit('generate',project.value,name.value.trim(),request.value.trim());
 }
 </script>
@@ -20,13 +20,13 @@ function submit(){
   <section class="dh-create-work">
     <div class="dh-create-inner">
       <img class="dh-create-avatar" :src="bot" alt=""/>
-      <h2>你想创建怎样的数字人？</h2>
+      <h2>你想创建什么数字人功能？</h2>
       <form class="dh-create-form" @submit.prevent="submit">
-        <textarea ref="field" v-model="request" aria-label="数字人需求" placeholder="描述数字人的工作，例如：分析近 30 天各承运商的到货准时率" rows="3" maxlength="800"/>
+        <textarea ref="field" v-model="request" aria-label="页面需求" placeholder="描述页面内容，例如：按承运商展示近 30 天的到货准时率" rows="3" maxlength="800"/>
         <div class="dh-create-tools">
           <label><Icon :svg="icons.folder" :size="15"/><select v-model="project" aria-label="项目数据上下文"><option v-for="p in projects" :key="p.id" :value="p.id">{{p.name}}</option></select></label>
-          <input v-model="name" aria-label="数字人名称" maxlength="30" placeholder="数字人名称（选填）"/>
-          <button class="dh-btn primary" type="submit" :disabled="pending||!project||(!request.trim()&&!name.trim())"><Icon :svg="icons.arrowUp" :size="14"/>开始生成</button>
+          <input v-model="name" aria-label="页面名称" maxlength="30" placeholder="页面名称（选填）"/>
+          <button class="dh-btn primary" type="submit" :disabled="pending||!project||!request.trim()"><Icon :svg="icons.arrowUp" :size="14"/>开始生成</button>
         </div>
       </form>
       <div class="dh-starters" role="group" aria-label="看板模板">

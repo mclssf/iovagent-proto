@@ -8,14 +8,14 @@ export interface Design {
   total: number; risk: number; asOf: string;
 }
 export interface Edition { version: number; at: string; design: Design; reviewedBy?:string; reviewedAt?:string }
-export type Stage = '草稿'|'待提交'|'待审核'|'已发布'|'已退回'|'已下线';
+export type Stage = '待提交'|'已提交'|'已发布'|'已退回'|'已下线';
 export interface DigitalHuman {
   id:string; owner:string; cid:string; stage:Stage; draft:Design; messages:Message[];
   candidate?:Edition; published?:Edition; offlineAt?:string; offlineBy?:string; reviewer?:string; feedback?:string; updated:string;
 }
 export function menuEdition(r:DigitalHuman,user:string):Edition|undefined {
-  if(r.offlineAt)return;
-  return r.published ?? (r.owner===user && (r.stage==='待审核'||r.stage==='待提交') ? r.candidate : undefined);
+  if(r.owner===user && r.stage==='已提交' && r.candidate)return r.candidate;
+  return r.offlineAt ? undefined : r.published;
 }
 export const templates = [
   { kind:'arrival', name:'到货准时看板', icon:'alarmClock', description:'准时率、到货单量与履约分布', color:'#287b70' },
