@@ -93,6 +93,7 @@ function switchProject(projectId:string){
   if(project){store.switchProject(project);goNav('agent');}
 }
 function isNavActive(page:PageId){
+  if(page==='humans' && route.name==='agent-work-embed-management')return true;
   if(page==='knowledgeBase' && route.name===agentWorkRouteName.knowledgeBaseEmpty)return true;
   return route.name===agentWorkRouteName[page];
 }
@@ -155,8 +156,8 @@ function logout() {
 
 
     <div class="shrink-0 px-3 pb-3">
-      <div class="mb-1 flex h-8 items-center justify-between gap-2 px-2">
-        <label for="workspace-project" class="text-xs font-medium text-slate-500">当前项目</label>
+      <div class="nav-project-heading">
+        <label for="workspace-project" class="nav-caption">当前项目</label>
         <div class="flex items-center gap-0.5">
           <button type="button" class="project-action" aria-label="新建项目" title="新建项目" @click="goNav('projectCreate')"><Icon :svg="strokeIconPaths.plus" :size="13" />新建</button>
           <button type="button" class="project-action" :class="{ 'is-active': isNavActive('projects') }" aria-label="项目管理" title="项目管理" @click="goNav('projects')"><Icon :svg="strokeIconPaths.settings" :size="13" />管理</button>
@@ -173,18 +174,18 @@ function logout() {
       </div>
     </div>
     <div class="nav-body flex min-h-0 flex-1 flex-col">
-    <nav aria-label="主导航" class="mx-3 grid shrink-0 gap-0.5">
+    <nav aria-label="主导航" class="nav-stack mx-3 shrink-0">
       <button v-for="item in mainNavs" :key="item.id" type="button" :aria-label="item.label"
         class="nav-entry nav-primary"
         :aria-current="isNavActive(item.id) && (item.id !== 'agent' || !store.currentConversationId) ? 'page' : undefined"
         @click="item.id === 'agent' ? startNewConversation() : goNav(item.id)">
-        <span class="nav-glyph"><Icon :svg="item.icon" :size="16" /></span>{{ item.label }}<span v-if="item.id==='dailyTasks' && taskNotices.count(store.currentProjectId)" role="status" :aria-label="taskNotices.count(store.currentProjectId)+'个任务完成未读'" class="ml-auto rounded-full bg-red-500 px-1.5 text-xs text-white">{{taskNotices.count(store.currentProjectId)}}</span>
+        <span class="nav-glyph"><Icon :svg="item.icon" :size="16" /></span><span class="nav-label">{{ item.label }}</span><span v-if="item.id==='dailyTasks' && taskNotices.count(store.currentProjectId)" role="status" :aria-label="taskNotices.count(store.currentProjectId)+'个任务完成未读'" class="ml-auto rounded-full bg-red-500 px-1.5 text-xs text-white">{{taskNotices.count(store.currentProjectId)}}</span>
       </button>
     </nav>
     <div class="sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 pb-4">
-      <section class="pt-4">
+      <section class="nav-section">
         <h2 class="nav-caption">最近对话</h2>
-        <div class="space-y-0.5">
+        <div class="nav-stack">
           <div
             v-for="conversation in sidebarConversations"
             :key="conversation.id"
@@ -197,7 +198,7 @@ function logout() {
                 v-model="editingConversationTitle"
                 type="text"
                 maxlength="40"
-                class="mx-1 h-8 min-w-0 flex-1 rounded-md border border-blue-400 bg-white px-2 text-xs text-slate-900 outline-none ring-2 ring-blue-100"
+                class="nav-history-editor min-w-0 flex-1 rounded-md border border-blue-400 bg-white text-slate-900 outline-none ring-2 ring-blue-100"
                 aria-label="编辑对话标题"
                 @blur="commitConversationTitleEdit"
                 @keydown.enter.prevent="commitConversationTitleEdit"
@@ -207,7 +208,7 @@ function logout() {
             <template v-else>
               <button
                 type="button"
-                class="flex h-8 min-w-0 flex-1 items-center pl-3 text-left text-sm leading-5"
+                class="nav-history-title flex min-w-0 flex-1 items-center text-left"
                 :title="conversation.title"
                 :aria-current="store.currentConversationId === conversation.id && isNavActive('agent') ? 'page' : undefined"
                 @click="openConversation(conversation.id)"
@@ -244,21 +245,21 @@ function logout() {
         <button v-if="limit>5" class="py-1 text-xs text-slate-600 hover:underline" @click="limit=5">收起</button>
         <p v-if="!history.length" class="py-1 text-xs text-slate-500">暂无对话</p>
       </div>
-      <section class="pt-5">
+      <section class="nav-section">
         <button type="button" class="nav-caption nav-disclosure" :aria-expanded="featuresOpen" aria-controls="project-features" @click="featuresOpen = !featuresOpen">
           数字人功能<Icon :svg="strokeIconPaths.chevron" :size="13" :svg-class="featuresOpen ? 'rotate-90' : ''" />
         </button>
-        <nav v-if="featuresOpen" id="project-features" aria-label="数字人功能" class="grid gap-0.5">
+        <nav v-if="featuresOpen" id="project-features" aria-label="数字人功能" class="nav-stack">
           <button v-for="item in projectNavsFor(store.currentProject)" :key="item.id" type="button" class="nav-entry nav-secondary"
             :aria-current="isNavActive(item.id) ? 'page' : undefined" @click="goNav(item.id)">
-            <Icon :svg="item.icon" :size="16" />{{ item.label }}
+            <Icon :svg="item.icon" :size="16" /><span class="nav-label">{{ item.label }}</span>
           </button>
           <button v-for="r in installed" :key="r.id" type="button" class="nav-entry nav-secondary"
             :aria-current="route.name==='agent-work-installed-human' && route.params.id===r.id ? 'page' : undefined" @click="openInstalled(r.id)">
-            <Icon :svg="strokeIconPaths.panels" :size="16"/><span class="min-w-0 flex-1 truncate text-left">{{installedEdition(r)?.design.name}}</span><small v-if="installedEdition(r)!==r.published">预览</small>
+            <Icon :svg="strokeIconPaths.panels" :size="16"/><span class="nav-label" :title="installedEdition(r)?.design.name">{{installedEdition(r)?.design.name}}</span><small v-if="installedEdition(r)!==r.published" class="nav-badge">预览</small>
           </button>
           <button type="button" class="nav-entry nav-secondary" :aria-current="isNavActive('downloads') ? 'page' : undefined" @click="goNav('downloads')">
-            <Icon :svg="strokeIconPaths.download" :size="16"/>下载
+            <Icon :svg="strokeIconPaths.download" :size="16"/><span class="nav-label">下载</span>
           </button>
         </nav>
       </section>
@@ -295,15 +296,25 @@ function logout() {
 </template>
 
 <style lang="scss" scoped>
-.work-nav { background: #F9F9F9; color: #333432; }
-.nav-entry { display:flex; width:100%; align-items:center; font-size:14px; line-height:20px; font-weight:400; text-align:left; }
+.work-nav { --nav-inset:12px; background: #F9F9F9; color: #333432; }
+.nav-stack { display:grid; grid-template-columns:minmax(0,1fr); gap:2px; }
+.nav-section { padding-top:16px; }
+.nav-entry,.nav-history-title,.nav-history-editor { font-size:14px; line-height:20px; font-weight:400; }
+.nav-entry { display:flex; width:100%; min-width:0; align-items:center; text-align:left; }
+.nav-label { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.nav-badge { flex:none; font-size:11px; line-height:16px; color:#646863; }
 .nav-primary { height:40px; gap:8px; padding:2px; border-radius:20px; }
 .nav-glyph { display:grid; place-items:center; flex:none; width:36px; height:36px; background:white; border-radius:50%; }
-.nav-secondary { min-height:34px; gap:12px; border-radius:8px; padding:0 12px; }
+.nav-secondary { height:34px; gap:12px; border-radius:8px; padding:0 var(--nav-inset); }
+.nav-secondary > svg { flex:none; }
 .nav-history { border-radius:8px; }
+.nav-history-title,.nav-history-editor { height:32px; padding-inline-start:var(--nav-inset); }
+.nav-history-editor { padding-inline-start:calc(var(--nav-inset) - 1px); }
 .nav-entry:hover,.nav-history:hover,.nav-disclosure:hover { background:#efefed; }
 .nav-entry[aria-current="page"],.nav-history.is-current { background:#e8e9e6; color:#20211f; }
-.nav-caption { display:flex; align-items:center; min-height:28px; padding:0 12px; margin-bottom:3px; color:#696c68; font-size:13px; line-height:20px; font-weight:400; }
+.nav-caption { display:flex; align-items:center; height:28px; padding:0 var(--nav-inset); margin-bottom:3px; color:#696c68; font-size:13px; line-height:20px; font-weight:400; }
+.nav-project-heading { display:flex; align-items:center; justify-content:space-between; margin-bottom:3px; }
+.nav-project-heading .nav-caption { margin-bottom:0; }
 .nav-disclosure { width:100%; justify-content:space-between; border-radius:6px; }
 .work-nav button:focus-visible { outline:2px solid #4775af; outline-offset:-2px; }
 @media (max-height:650px) {

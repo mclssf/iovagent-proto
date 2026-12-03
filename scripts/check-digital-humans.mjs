@@ -6,10 +6,11 @@ const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL || 'chr
 const context=await browser.newContext({viewport:{width:1440,height:900}});
 const page=await context.newPage(),ops=await context.newPage(),installed=await context.newPage();
 const errors=[];context.on('weberror',e=>errors.push(e.error().message));
+context.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
 const btn=(p,name)=>p.getByRole('button',{name,exact:true});
 const question=async text=>{await page.getByLabel('页面调整要求').fill(text);await btn(page,'发送调整要求').click();};
 const copyLabel='复制 iframe 嵌入代码';
-async function copyFrom(scope,live){
+async function copyFrom(scope){
   await page.bringToFront();
   await page.evaluate(()=>navigator.clipboard.writeText('clipboard-before-preview'));
   await btn(scope,copyLabel).click();
@@ -17,12 +18,12 @@ async function copyFrom(scope,live){
   const displayed=await dialog.getByRole('textbox').inputValue();
   assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'clipboard-before-preview');
   await btn(dialog,'复制').click();
-  const message=page.getByText(live?'iframe 嵌入代码已复制':'嵌入地址已复制；发布后请复制正式版本代码。',{exact:true}).last();
+  const message=page.getByText('iframe 嵌入代码已复制',{exact:true}).last();
   await message.waitFor();
   const result=await page.evaluate(()=>navigator.clipboard.readText());
   assert.equal(result,displayed);
   await btn(dialog,'关闭').click();
-  assert.match(result,/^<iframe /);assert.equal(result.includes('#release='),live);
+  assert.match(result,/^<iframe /);assert.match(result,/app=app_/);assert(!/#release=|sk_|ticket=/.test(result));
   return result;
 }
 let host;
@@ -44,7 +45,52 @@ try{
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }
   await page.setViewportSize({width:1440,height:900});
-  const chatCode=await copyFrom(chat,true);
+  await btn(chat,copyLabel).click();await btn(page,'前往嵌入管理').click();
+  await btn(page,'添加接入系统').click();
+  const create=page.getByRole('dialog',{name:'添加接入系统'});await btn(create,'复制密钥').waitFor();
+  assert(await btn(create,'创建').isDisabled());assert.equal(await create.getByRole('checkbox').count(),0);
+  const discarded=await create.getByLabel('App ID').inputValue();
+  await btn(create,'取消').click();
+  assert.equal(await page.evaluate(id=>localStorage.getItem('iovagent:embed-system:v1:'+id),discarded),null);
+  await btn(page,'添加接入系统').click();await btn(create,'复制密钥').waitFor();
+  await create.getByLabel('系统名称').fill('运输 TMS');
+  const credentials=page.getByRole('dialog',{name:'接入凭证'});
+  const firstKey=await create.getByLabel('App Secret').inputValue();
+  const appId=await create.getByLabel('App ID').inputValue();
+  assert.notEqual(appId,discarded);
+  assert(await create.getByLabel('App ID').evaluate(el=>el.readOnly));assert(await create.getByLabel('App Secret').evaluate(el=>el.readOnly));
+  await btn(create,'创建').click();await create.waitFor({state:'detached'});assert.equal(await credentials.count(),0);
+  assert(!(await page.evaluate(k=>JSON.stringify(localStorage).includes(k),firstKey)));
+  // A saved system from the earlier version must keep its ID and secret without the old selection.
+  await page.evaluate(id=>{
+    const key='iovagent:embed-system:v1:'+id,r=JSON.parse(localStorage.getItem(key));
+    assertNoStoredSecret(r);
+    r.grants=[];r.grantRevisions={};localStorage.setItem(key,JSON.stringify(r));
+    function assertNoStoredSecret(record){if('secret' in record || 'grants' in record)throw Error('Unexpected credential or grants field');}
+  },appId);
+  await page.reload();
+  const systemRow=page.getByRole('row').filter({hasText:'运输 TMS'});
+  await systemRow.getByText('未接入',{exact:true}).waitFor();
+  await page.setViewportSize({width:390,height:844});await systemRow.waitFor();
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.setViewportSize({width:1440,height:900});
+  await btn(systemRow,'验证接入').click();const initial=await verify(page,firstKey);
+  await initial.getByText(/验证通过/).waitFor();await btn(initial,'关闭').click();
+  await btn(systemRow,'配置').click();await btn(page,'更换密钥').click();await btn(page,'确认更换').click();
+  const secret=await credentials.getByLabel('App Secret').inputValue();assert.notEqual(secret,firstKey);
+  await btn(credentials,'完成').click();
+  async function verify(p,key,resource){
+    const d=p.getByRole('dialog',{name:'验证接入',exact:true});
+    if(resource)await d.getByLabel('验证功能').selectOption(resource);
+    await d.getByLabel('App Secret').fill(key);await btn(d,'验证身份').click();
+    return d;
+  }
+  await btn(systemRow,'验证接入').click();await verify(page,firstKey);await page.getByRole('alert').filter({hasText:'不正确'}).waitFor();
+  const verified=await verify(page,secret);await verified.getByText(/验证通过/).waitFor();
+  await btn(page.frameLocator('iframe[title="项目功能预览"]'),'打开项目对话数字人').click();
+  await btn(verified,'关闭').click();await systemRow.getByText('已启用',{exact:true}).waitFor();
+  await btn(page,'返回我的数字人').click();
+  const chatCode=await copyFrom(chat);
   await btn(chat,'预览').click();
   await btn(page,'打开项目对话数字人').click();
   async function message(scope,text){
@@ -60,7 +106,7 @@ try{
   await switcher.selectOption({label:'默认项目'});
   await btn(page,'我的数字人').click();
   assert.equal(await chat.count(),1);
-  assert.notEqual(await copyFrom(chat,true),chatCode);
+  await btn(chat,copyLabel).click();await btn(page,'前往嵌入管理').waitFor();await btn(page.getByRole('dialog'),'关闭').click();
   await btn(chat,'预览').click();await btn(page,'打开项目对话数字人').click();
   assert.equal(await page.locator('.dh-log .mine').count(),0);
   await switcher.selectOption('P001');await btn(page,'我的数字人').click();
@@ -72,13 +118,21 @@ try{
   const id=new URL(page.url()).searchParams.get('edit');
   const key='iovagent:human-studio:v1:'+id;
   await page.getByText('待提交',{exact:true}).waitFor();
-  await page.locator('.dh-plan').getByText(/近 15 天/).waitFor();
-  assert.equal(await page.locator('.dh-widget,.dh-experience').count(),0);
+  const draftPreview=page.getByRole('region',{name:'草稿预览'});
+  await draftPreview.getByRole('heading',{name:'到货准时看板'}).waitFor();
+  await draftPreview.getByText(/近 15 天/).waitFor();
+  assert.equal(await page.locator('.dh-widget').count(),0);
   assert.equal(await btn(page,copyLabel).count(),0);
   await page.getByLabel('页面调整要求').fill('尚未发送的调整');
   await btn(page,'收起编排栏').click();await btn(page,'展开编排栏').click();
   assert.equal(await page.getByLabel('页面调整要求').inputValue(),'尚未发送的调整');
   await question('新增发货统计，按承运商展示近30天，使用表格，添加搜索和导出按钮，蓝色主题');
+  await draftPreview.getByRole('heading',{name:'发货统计'}).waitFor();
+  await draftPreview.getByLabel('搜索承运商').fill('安捷');
+  assert.equal(await draftPreview.locator('tbody tr').count(),1);
+  await btn(draftPreview,'到货准时看板').click();
+  await question('把当前页面改为近 12 天，折线图');
+  await draftPreview.getByText(/近 12 天/).waitFor();await draftPreview.locator('.dh-line').waitFor();
   await ops.goto(base+'/agent-ops');await ops.getByRole('button',{name:/数字人发布审核/}).click();
   await ops.getByLabel('搜索审核记录').fill('CID00000206');assert.equal(await btn(ops,'审核发布').count(),0);
   await installed.goto(base+'/index/digital-human/'+id);
@@ -86,17 +140,36 @@ try{
   await btn(page,'提交审核').click();
   await page.getByText('已提交',{exact:true}).waitFor();
   await installed.getByText(/页面尚未发布/).waitFor();
+  const featureNav=installed.getByRole('navigation',{name:'数字人功能'});
+  const installedButton=featureNav.getByRole('button',{name:/履约分析.*预览/});
+  await installedButton.waitFor();
+  const featureSpecs=await featureNav.getByRole('button').evaluateAll(nodes=>nodes.map(node=>{
+    const s=getComputedStyle(node),label=node.querySelector('.nav-label').getBoundingClientRect();
+    return [s.fontSize,s.lineHeight,s.fontWeight,node.offsetHeight,s.paddingLeft,label.left,node.querySelector('svg').getBoundingClientRect().width];
+  }));
+  assert(featureSpecs.every(spec=>JSON.stringify(spec)===JSON.stringify(featureSpecs[0])));
   assert.equal(await installed.locator('.dh-widget').count(),0);
   await btn(installed,'发货统计').click();await installed.getByLabel('搜索承运商').fill('安捷');
   assert.equal(await installed.locator('.dh-board tbody tr').count(),1);
   const down=installed.waitForEvent('download');await btn(installed,'导出').click();assert.equal((await down).suggestedFilename(),'发货统计.csv');
   const external=await context.newPage();await external.goto(base+'/embed/digital-human/'+id);
-  await external.getByText(/尚未发布或不可用/).waitFor();
+  await external.getByText(/获取新的接入代码/).waitFor();
   await btn(ops,'审核发布').click();await ops.getByText(/版本页面：.*到货准时看板.*发货统计/).waitFor();
   assert.equal(await ops.getByRole('dialog').locator('.dh-widget').count(),0);
   await btn(ops,'审核通过并发布').click();await page.getByText('已发布',{exact:true}).waitFor();
   await installed.getByText(/页面尚未发布/).waitFor({state:'hidden'});
-  const pageCode=await copyFrom(page,true);
+  const management=await context.newPage();await management.goto(base+'/index/my-humans/embeds');
+  // Intercept only the test iframe's transient handoff. Never print or persist credentials.
+  await management.addInitScript(()=>{
+    if(parent===window)return;
+    window.addEventListener('message',e=>{
+      if(e.source!==parent||e.data?.type!=='iov-human:authorize')return;
+      window.testTicket=e.data.ticket;
+      if(parent.holdTestTicket)e.stopImmediatePropagation();
+    },true);
+  });
+  const sys=management.getByRole('row').filter({hasText:'运输 TMS'});
+  const pageCode=await copyFrom(page);
   assert(!pageCode.includes('<script'));assert(chatCode.includes('/embed/project-chat/'));
   host=createServer((req,res)=>{res.setHeader('Content-Type','text/html;charset=utf-8');res.end('<!doctype html><meta name="viewport" content="width=device-width"><button onclick="this.textContent=2">宿主页操作</button>'+(req.url==='/page'?pageCode:chatCode));});
   await new Promise(resolve=>host.listen(0,'127.0.0.1',resolve));
@@ -104,18 +177,57 @@ try{
   const origin='http://127.0.0.1:'+host.address().port;
   await site.goto(origin);await btn(site,'宿主页操作').click();await btn(site,'2').waitFor();
   const frame=site.frameLocator('iframe');
-  await btn(frame,'打开项目对话数字人').click();assert.match(await message(frame,'统计发货量'),/发货总量/);
-  assert.equal(await frame.locator('nav,input[type=file]').count(),0);
-  await btn(frame,'收起数字人').click();await site.waitForFunction(()=>document.querySelector('iframe').offsetWidth===118);
-  await site.goto(origin+'/page');await btn(frame,'发货统计').click();
-  await frame.getByRole('heading',{name:'发货统计'}).waitFor();
-  assert.equal(await frame.locator('.dh-widget').count(),0);
+  await frame.getByText('等待客户系统验证身份').waitFor();assert.equal(await frame.locator('.dh-widget').count(),0);
+  await site.goto(origin+'/page');await frame.getByText('等待客户系统验证身份').waitFor();assert.equal(await frame.locator('.dh-board').count(),0);
+  await btn(sys,'验证接入').click();let d=await verify(management,secret,id);await d.getByText(/验证通过/).waitFor();
+  const verifiedPage=management.frameLocator('iframe[title="项目功能预览"]');
+  await btn(verifiedPage,'发货统计').click();await verifiedPage.getByRole('heading',{name:'发货统计'}).waitFor();
+  const repeatHandoff=()=>management.evaluate(()=>{
+    const target=document.querySelector('.dh-verify-frame').contentWindow;
+    target.postMessage({type:'iov-human:authorize',ticket:target.testTicket},location.origin);
+  });
+  await repeatHandoff();await d.getByText(/访问票据验证失败/).waitFor();
+  await management.evaluate(()=>{window.holdTestTicket=true;});
+  await verify(management,secret,id);
+  await management.waitForFunction(()=>document.querySelector('.dh-verify-frame')?.contentWindow?.testTicket);
+  await management.evaluate(()=>{
+    const target=document.querySelector('.dh-verify-frame').contentWindow;
+    const original=target.Date.now;target.Date.now=()=>original()+61_000;
+    window.holdTestTicket=false;
+  });
+  await repeatHandoff();await d.getByText(/访问票据验证失败/).waitFor();
+  await verify(management,secret,id);await d.getByText(/验证通过/).waitFor();
+  const control=await context.newPage();await control.goto(base+'/index/my-humans/embeds');
+  const controlRow=control.getByRole('row').filter({hasText:'运输 TMS'});
+  await btn(controlRow,'停用').click();await btn(control,'确认停用').click();
+  await d.getByText('访问授权已失效。').waitFor();await btn(d,'关闭').click();
+  assert(await btn(sys,'验证接入').isDisabled());
+  await btn(controlRow,'启用').click();await btn(control,'确认启用').click();
+  await btn(sys,'验证接入').click();d=await verify(management,secret,id);await d.getByText(/验证通过/).waitFor();
   await btn(page,'继续修改').click();await question('删除发货统计');await btn(page,'提交审核').click();
   await installed.getByText(/页面尚未发布/).waitFor();assert.equal(await btn(installed,'发货统计').count(),0);
-  await btn(external,'发货统计').waitFor();
+  await btn(verifiedPage,'发货统计').waitFor();
   await btn(ops,'审核发布').click();await btn(ops,'退回修改').click();await ops.getByText('请填写退回原因。').waitFor();
   await ops.getByLabel('审核意见').fill('请保留发货统计');await btn(ops,'退回修改').click();
   await page.getByText('审核意见：请保留发货统计').waitFor();await btn(installed,'发货统计').waitFor();
+
+  assert.equal(await btn(controlRow,'删除').count(),0);
+  await btn(control,'添加接入系统').click();await control.getByLabel('系统名称').fill('供应商门户');
+  const otherCredentials=control.getByRole('dialog',{name:'添加接入系统'});await btn(otherCredentials,'复制密钥').waitFor();
+  const otherSecret=await otherCredentials.getByLabel('App Secret').inputValue();await btn(otherCredentials,'创建').click();
+  await btn(controlRow,'停用').click();await btn(control,'确认停用').click();
+  await btn(controlRow,'删除').click();await btn(control,'取消').click();
+  await controlRow.getByText('已停用',{exact:true}).waitFor();
+  await btn(controlRow,'删除').click();
+  await btn(d,'关闭').click();await btn(sys,'启用').click();await btn(management,'确认启用').click();
+  await btn(control,'确认删除').click();await control.getByText('请先停用接入系统，再删除。').waitFor();
+  await btn(controlRow,'停用').click();await btn(control,'确认停用').click();
+  await btn(controlRow,'删除').click();await btn(control,'确认删除').click();await sys.waitFor({state:'detached'});
+  await control.reload();await btn(control,'添加接入系统').waitFor();assert.equal(await controlRow.count(),0);
+  assert.equal(await control.evaluate(id=>localStorage.getItem('iovagent:embed-system:v1:'+id),appId),null);
+  await btn(control.getByRole('row').filter({hasText:'供应商门户'}),'验证接入').click();
+  const surviving=await verify(control,otherSecret,'project-chat');await surviving.getByText(/验证通过/).waitFor();
+  await btn(surviving,'关闭').click();await btn(installed,'发货统计').waitFor();
 
   // Installed browsers may still have editable drafts or submitted snapshots using v1 stage names.
   const legacy=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
@@ -127,16 +239,23 @@ try{
     },{legacy,oldStage,legacyId});
     await page.goto(base+'/index/my-humans?edit='+legacyId);
     await page.locator('.dh-section-head').getByText(expected,{exact:true}).waitFor();
-    assert.equal(await page.locator('.dh-experience').count(),expected==='已提交'?1:0);
+    assert.equal(await page.locator('.dh-experience').count(),1);
   }
   await page.goto(base+'/index/my-humans?edit='+id);
   await btn(page,'下线').click();await btn(page,'确认下线').click();
   await installed.getByText('当前项目未装配此数字人').waitFor();
   await btn(page,'返回列表').click();
   const row=page.getByRole('row').filter({hasText:'履约分析'}).filter({hasText:'已下线'});
-  await btn(row,'删除').click();await btn(page,'确认删除').click();await row.waitFor({state:'detached'});
+  await page.reload();await row.waitFor();
+  assert.equal(await btn(row,'删除').count(),0);
+  const retained=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
+  for(const field of ['draft','messages','candidate','published'])assert.deepEqual(retained[field],legacy[field]);
+  await btn(row,'打开').click();await btn(page,'继续修改').click();
+  await page.getByText('待提交',{exact:true}).waitFor();await btn(page,'提交审核').click();
+  await page.getByText('已提交',{exact:true}).waitFor();await btn(page,'返回列表').click();
   await btn(chat,'预览').click();await btn(page,'打开项目对话数字人').waitFor();
-  await external.goto(pageCode.match(/src="([^"]+)"/)[1]);await external.getByText(/尚未发布或不可用/).waitFor();
+  await external.goto(base+'/embed/project-chat/test/P001?app='+appId+'#release=old');
+  await external.getByText(/获取新的接入代码/).waitFor();
   assert.deepEqual(errors,[]);
-  console.log('PASS: unique project chat, text-only multi-turn Q&A, blocked actions, independent iframes, draft migration, submission, project preview, review, release isolation, rejection, offline and deletion.');
+  console.log('PASS: project chat and release lifecycle; single-step credentials, cancellation, legacy systems, project-scoped access, ticketed iframe, rotation, disabling and deletion.');
 }finally{await browser.close();host?.close();}

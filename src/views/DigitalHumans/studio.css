@@ -4,6 +4,20 @@
 .dh-header h1,.dh-page h2,.dh-page h3,.dh-page h4,.dh-board h3,.dh-board h4 { margin:0; color:#202a32; font-weight:600; }
 .dh-header h1 { font-size:14px; white-space:nowrap; }.dh-header strong { font-size:13px; }.dh-spacer { flex:1; }.dh-crumb {color:#97a0a0}
 .dh-truncate {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dh-access-empty {flex:1}
+.dh-access-form {display:grid;gap:14px;min-width:0}
+.dh-access-form label {display:grid;gap:5px;font-size:13px;font-weight:500}
+.dh-access-form :is(input, select) {width:100%;min-width:0;min-height:36px;border:1px solid #ced6d2;border-radius:5px;background:white;padding:5px 10px;font-weight:400}
+.dh-access-form input[readonly] {background:#f7f8f7;font-family:monospace}
+.dh-access-form select {padding-right:32px}
+.dh-access-form :is(input,select):focus-visible {outline:2px solid #4d84bd;outline-offset:1px}
+.dh-credential-row {display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding-top:12px;border-top:1px solid #e1e5e1}
+.dh-access-form details {font-size:12px;color:#485950;overflow-wrap:anywhere}
+.dh-access-form summary {cursor:pointer;font-weight:600}
+.dh-access-form details p {margin-top:8px}
+.dh-access-form>.dh-btn {justify-self:start}
+.dh-access-error {color:#a33530}.dh-access-ok {color:#176044}
+.dh-verify-frame {width:100%;height:clamp(200px,36dvh,380px);border:1px solid #dce2de;border-radius:6px}
 .dh-page button,.dh-widget button,.dh-btn,.dh-link {cursor:pointer}
 .dh-page button:disabled,.dh-widget button:disabled,.dh-btn:disabled {cursor:not-allowed;opacity:.45}
 .dh-btn,.dh-link,.dh-send,.dh-icon,.dh-swatches button {display:inline-flex;align-items:center;justify-content:center;gap:6px}

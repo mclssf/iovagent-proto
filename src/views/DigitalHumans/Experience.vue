@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import { Icon } from '@packages/icon';
 import { strokeIconPaths as icons } from '../AgentWork/strokeIconPaths';
 import BoardPanel from './BoardPanel.vue';
 import type { Design } from './model';
 import './studio.css';
 const props=defineProps<{design:Design;notice?:string}>();
-const selected=ref('');
+const selected=defineModel<string>('selectedBoard',{default:''});
 const board=computed(()=>props.design.boards.find(b=>b.id===selected.value)||props.design.boards[0]);
 </script>
 <template>

@@ -61,13 +61,6 @@ export const useDigitalHumans=defineStore('digitalHumans',()=>{
   function markOffline(r:DigitalHuman,operator:string){
     r.offlineAt=now();r.offlineBy=operator;r.stage='已下线';return write(r);
   }
-  function deleteOffline(id:string,owner:string,cid:string,updated:string){
-    const r=current(id);
-    if(r.owner!==owner||r.cid!==cid||r.updated!==updated||r.stage!=='已下线'||!r.offlineAt)throw Error('只能删除自己已下线的数字人，请刷新状态后重试。');
-    // A tombstone prevents an older embed URL from restoring its portable release locally.
-    try{localStorage.setItem(prefix+id,JSON.stringify({id,deleted:true}));}catch{throw Error('未能删除，请重试。');}
-    read(prefix+id);
-  }
   function unpublish(id:string,cid:string,editionAt:string,updated:string,operator:string){
     const r=current(id);
     if(r.cid!==cid||r.published?.at!==editionAt||r.updated!==updated||r.offlineAt)throw Error('发布状态已变化，请重新查看。');
@@ -80,5 +73,5 @@ export const useDigitalHumans=defineStore('digitalHumans',()=>{
     if(approved){r.published=copy(r.candidate);delete r.offlineAt;delete r.offlineBy;}
     r.stage=approved?'已发布':'已退回';r.reviewer=reviewer;r.feedback=note.trim();return write(r);
   }
-  return {records,removed,list,create,edit,revise,submit,review,takeOffline,unpublish,deleteOffline};
+  return {records,removed,list,create,edit,revise,submit,review,takeOffline,unpublish};
 });

@@ -15,7 +15,7 @@ import { workspaceNavigation } from './workspaceNavigation';
 
 const route = useRoute();
 const isOrderListRoute = computed(() => ['agent-work-orders', 'agent-work-risk'].includes(String(route.name)));
-const isFullBleedRoute = computed(() => ['agent-work-history-vehicles','agent-work-query-detail','agent-work-history-detail','agent-work-humans', 'agent-work-installed-human', 'agent-work-agent', 'agent-work-long-tasks', 'agent-work-daily-tasks', 'agent-work-downloads', 'agent-work-detail'].includes(String(route.name)) || isOrderListRoute.value);
+const isFullBleedRoute = computed(() => ['agent-work-history-vehicles','agent-work-query-detail','agent-work-history-detail','agent-work-humans', 'agent-work-embed-management', 'agent-work-installed-human', 'agent-work-agent', 'agent-work-long-tasks', 'agent-work-daily-tasks', 'agent-work-downloads', 'agent-work-detail'].includes(String(route.name)) || isOrderListRoute.value);
 const work = agentWorkData();
 const navOpen = ref(false);
 const phone = window.matchMedia('(max-width: 700px)');
