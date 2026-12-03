@@ -22,6 +22,17 @@ try {
   await login('workspace-check-a');
   const primary = page.getByRole('navigation', {name:'主导航'});
   const features = page.getByRole('navigation', {name:'数字人功能'});
+  async function checkNavMetrics(){
+    for (const selector of ['.nav-primary','.nav-secondary','.nav-history-title','.nav-caption']){
+      const specs=await page.locator('#project-navigation '+selector).evaluateAll(nodes=>nodes.map(n=>{
+        const style=getComputedStyle(n);
+        return [n.getBoundingClientRect().left,n.offsetHeight,style.fontSize,style.fontWeight,style.lineHeight,style.paddingLeft,style.gap];
+      }));
+      assert(specs.length>1);
+      assert(specs.every(spec=>JSON.stringify(spec)===JSON.stringify(specs[0])),selector);
+    }
+  }
+  await checkNavMetrics();
   assert.deepEqual(await primary.getByRole('button').allInnerTexts(), ['新对话','数字人技能','企业知识库','我的数字人','做任务']);
   assert.equal(await features.getByRole('button').last().innerText(), '下载');
   assert.equal(await features.getByRole('button', {name:'做任务',exact:true}).count(), 0);
@@ -108,6 +119,8 @@ try {
   assert.equal(await action('核查记录 10').count(), 0);
   await page.setViewportSize({width:390,height:844});
   await action('打开导航').click();
+  await page.locator('#project-navigation .nav-primary').first().waitFor();
+  await checkNavMetrics();
   await action('数字人技能').click();
   await page.getByRole('heading', {name:'数字人技能'}).waitFor();
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

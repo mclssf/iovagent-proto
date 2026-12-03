@@ -1,26 +1,64 @@
 <script setup lang="ts">
-import { computed, onMounted, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { useDigitalHumans } from '@/pinia/digitalHumans';
-import { chatKey, readRelease } from './embed';
-import Experience from './Experience.vue';
+import { chatResource, useEmbedSystems } from '@/pinia/embedSystems';
 import HumanWidget from './HumanWidget.vue';
-const route=useRoute(),store=useDigitalHumans();
-const id=computed(()=>String(route.params.id));
-const isChat=computed(()=>route.name==='project-chat-embed');
-const design=computed(()=>{
-  if(isChat.value)return readRelease(chatKey(String(route.params.cid),id.value),route.hash);
-  if(store.removed[id.value])return;
-  const local=store.records[id.value];
-  return local ? (local.offlineAt ? undefined : local.published?.design) : readRelease(id.value,route.hash);
+import Experience from './Experience.vue';
+const route = useRoute(), access = useEmbedSystems();
+const app = computed(() => String(route.query.app || ''));
+const isChat = computed(() => route.name === 'project-chat-embed');
+const resource = computed(() => isChat.value ? chatResource : String(route.params.id));
+const system = computed(() => access.systems[app.value]);
+const validRoute = computed(() => !route.hash && !!app.value && (!isChat.value ||
+  (system.value?.cid === route.params.cid && system.value?.projectId === route.params.id)));
+const revision = ref<number>(), error = ref(''), sequence = ref(0);
+const design = computed(() => {
+  const s = system.value;
+  return validRoute.value && s?.enabled && s.revision === revision.value
+    ? access.design(s, resource.value) : undefined;
 });
-function resize(open:boolean) {
-  if(window.parent!==window)window.parent.postMessage({type:'iov-human:size',open},'*');
+const notice = computed(() => !app.value || route.hash ? '请从嵌入管理获取新的接入代码。'
+  : error.value || (revision.value ? '访问授权已失效，请联系系统管理员。' : '等待客户系统验证身份'));
+let timeout: ReturnType<typeof setTimeout> | undefined;
+function notify(type: string, fields: Record<string, unknown> = {}) {
+  // The readiness/resize messages contain no credential or business data.
+  if (parent !== window) parent.postMessage({ type, app: app.value, resource: resource.value, ...fields }, '*');
 }
-onMounted(()=>resize(false));
-watch(design,value=>{if(!value)resize(false);});
+async function authenticate(e: MessageEvent) {
+  if (parent === window || e.source !== parent || e.data?.type !== 'iov-human:authorize' ||
+      typeof e.data.ticket !== 'string' || !validRoute.value) return;
+  const request = ++sequence.value;
+  try {
+    const version = await access.redeem(app.value, resource.value, e.data.ticket);
+    if (request !== sequence.value) return;
+    revision.value = version; error.value = '';
+    clearTimeout(timeout);
+    timeout = setTimeout(() => { revision.value = undefined; error.value = '访问已到期，请重新验证。'; }, 15 * 60_000);
+    notify('iov-human:verified', { ok: true });
+  } catch {
+    if (request !== sequence.value) return;
+    revision.value = undefined; error.value = '身份验证未通过，请重新获取访问票据。';
+    notify('iov-human:verified', { ok: false });
+  }
+}
+function reset() {
+  sequence.value++; revision.value = undefined; error.value = ''; clearTimeout(timeout);
+  if (app.value && !route.hash) notify('iov-human:ready');
+}
+watch(() => route.fullPath, reset);
+watch(design, (value, previous) => {
+  if (value || !previous) return;
+  if (revision.value) { revision.value = undefined; error.value = '访问授权已失效，请联系系统管理员。'; }
+  notify('iov-human:size', { open: false });
+});
+onMounted(() => { window.addEventListener('message', authenticate); reset(); });
+onBeforeUnmount(() => { sequence.value++; clearTimeout(timeout); window.removeEventListener('message', authenticate); });
 </script>
-<template><main class="dh-embed"><HumanWidget v-if="design&&isChat" :key="chatKey(String(route.params.cid),id)" :design="design" @resize="resize"/><Experience v-else-if="design" :key="id" :design="design"/><p v-else class="dh-unavailable">数字人尚未发布或不可用</p></main></template>
+<template><main class="dh-embed">
+  <HumanWidget v-if="design && isChat" :design="design" @resize="open => notify('iov-human:size', { open })"/>
+  <Experience v-else-if="design" :design="design"/>
+  <p v-else class="dh-unavailable" role="status">{{notice}}</p>
+</main></template>
 <style>
 html:has(.dh-embed),body:has(.dh-embed){min-width:0;background:transparent;overflow:hidden}
 .dh-embed{position:relative;width:100%;height:100dvh;background:transparent}

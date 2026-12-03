@@ -39,6 +39,11 @@ export function handleRouter(_routerList: any) {
         redirect: { name: 'agent-work-agent' },
         children: [
           {
+            path: 'my-humans/embeds',
+            name: 'agent-work-embed-management',
+            component: () => import('@/views/DigitalHumans/EmbedManagement.vue'),
+          },
+          {
             path: 'my-humans',
             name: 'agent-work-humans',
             component: () => import('@/views/DigitalHumans/StudioView.vue'),
@@ -135,6 +140,7 @@ export function handleRouter(_routerList: any) {
       },
     ],
     scrollBehavior: (to, _from, savedPosition) => {
+      if (to.name === 'digital-human-embed' || to.name === 'project-chat-embed') return { left: 0, top: 0 };
       if (savedPosition) {
         return savedPosition;
       }

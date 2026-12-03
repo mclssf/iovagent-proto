@@ -3,14 +3,13 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Icon } from '@packages/icon';
-import AppDialog from '@/components/AppDialog.vue';
+import EmbedCodeDialog from './EmbedCodeDialog.vue';
 import WorkspaceHeadingIcon from '../AgentWork/component/workspaceHeadingIcon.vue';
 import { strokeIconPaths as icons } from '../AgentWork/strokeIconPaths';
 import { workspaceUser } from '../AgentWork/projectWorkspace';
 import { useMyHumans } from './access';
 import { interpret, menuEdition, now, templates, timeLabel, type Design, type DigitalHuman } from './model';
 import { palettes, readHostTheme } from './branding';
-import { chatSnippet, embedSnippet } from './embed';
 import Experience from './Experience.vue';
 import HumanWidget from './HumanWidget.vue';
 import CreateWorkspace from './CreateWorkspace.vue';
@@ -32,10 +31,8 @@ onBeforeUnmount(()=>clearTimeout(generationTimer));
 const promptField=ref<HTMLTextAreaElement>();
 const busy=ref(false),embedDialogId=ref(''),log=ref<HTMLElement>();
 const copyTarget=computed(()=>mine.value.find(r=>r.id===embedDialogId.value&&r.published&&!r.offlineAt));
-const copyChat=computed(()=>embedDialogId.value==='project-chat'&&chat.value);
-const code=computed(()=>copyChat.value?chatSnippet(router,customer.value.cid,copyChat.value):copyTarget.value?embedSnippet(router,copyTarget.value):'');
-const codeField=ref<HTMLTextAreaElement>();
 const editable=computed(()=>item.value?.stage==='待提交');
+const draftPreview=computed(()=>editable.value && !!item.value?.draft.boards.length);
 const previewEdition=computed(()=>item.value?.stage==='已提交'?item.value.candidate:item.value?.stage==='已发布'?item.value.published:undefined);
 function run(fn:()=>void){try{fn();}catch(e){ElMessage.error((e as Error).message);}}
 function openCreate(){router.push({name:'agent-work-humans',query:{create:'1'}});}
@@ -99,21 +96,6 @@ async function takeOffline(r:DigitalHuman){
   try{await ElMessageBox.confirm(message,'下线数字人',{confirmButtonText:'确认下线',cancelButtonText:'取消',type:'warning'});}catch{return;}
   run(()=>{store.takeOffline(id,workspaceUser(),customer.value.cid,updated);ElMessage.success('数字人已下线');});
 }
-async function deleteOffline(r:DigitalHuman){
-  const {id,updated}=r;
-  try{await ElMessageBox.confirm('「'+r.draft.name+'」的页面、编排对话和版本记录将被永久删除。','删除已下线的数字人',{confirmButtonText:'确认删除',cancelButtonText:'取消',type:'warning',autofocus:false});}catch{return;}
-  run(()=>{store.deleteOffline(id,workspaceUser(),customer.value.cid,updated);ElMessage.success('数字人已删除');});
-}
-async function copyEmbed(){
-  if(!code.value)return;
-  try{
-    await navigator.clipboard.writeText(code.value);
-    ElMessage.success('iframe 嵌入代码已复制');
-  }catch{
-    codeField.value?.focus();codeField.value?.select();
-    ElMessage.info('浏览器未允许自动复制，请手动复制已选中的代码。');
-  }
-}
 </script>
 <template>
 <div class="dh-page">
@@ -121,6 +103,7 @@ async function copyEmbed(){
     <template v-if="item"><span class="dh-crumb">/</span><strong class="dh-truncate">{{item.draft.name}}</strong></template>
     <template v-else-if="creating"><span class="dh-crumb">/</span><strong>创建数字人功能</strong></template>
     <div class="dh-spacer"></div>
+    <button v-if="!item&&!creating" class="dh-btn" @click="router.push({name:'agent-work-embed-management'})"><Icon :svg="icons.settings" :size="15"/>嵌入管理</button>
     <button v-if="item?.stage==='已发布'" class="dh-btn primary" @click="embedDialogId=item.id"><Icon :svg="icons.fileCode" :size="15"/>复制 iframe 嵌入代码</button>
     <button v-if="item||creating" class="dh-btn" @click="router.push({name:'agent-work-humans'})">返回列表</button>
   </header>
@@ -145,13 +128,12 @@ async function copyEmbed(){
         <tr v-for="r in mine" :key="r.id"><td><strong>{{r.draft.name}}</strong></td><td><button v-if="r.stage==='已发布'" class="dh-btn" @click="embedDialogId=r.id"><Icon :svg="icons.fileCode" :size="15"/>复制 iframe 嵌入代码</button><span v-else>—</span></td><td>{{r.draft.projectName}}</td><td><span class="dh-status" :data-state="r.stage">{{r.stage}}</span></td><td>{{timeLabel(r.updated)}}</td><td>
           <button class="dh-link" @click="open(r.id)">{{r.stage==='待提交'?'编辑':r.stage==='已提交'||r.stage==='已发布'?'预览':'打开'}}</button>
           <button v-if="r.stage!=='待提交'&&menuEdition(r,workspaceUser())" class="dh-link" @click="takeOffline(r)">下线</button>
-          <button v-if="r.stage==='已下线'" class="dh-link dh-delete" @click="deleteOffline(r)"><Icon :svg="icons.trash" :size="13"/>删除</button>
         </td></tr>
       </tbody></table></div>
       <section v-else class="dh-first" aria-labelledby="dh-first-title">
         <Icon :svg="icons.panels" :size="28"/>
         <h3 id="dh-first-title">创建项目的第一个数字人功能</h3>
-        <p>用自己的话描述想看的内容，例如“按承运商统计本月到货准时率”。提交后即可在项目中预览，发布后可嵌入企业系统。</p>
+        <p>例如“按承运商统计本月到货准时率”。生成后可边调整边预览，发布后可嵌入企业系统。</p>
         <button class="dh-btn primary" @click="openCreate()">创建第一个数字人功能</button>
       </section>
     </section>
@@ -161,7 +143,7 @@ async function copyEmbed(){
     <div class="dh-work-tools">
       <button class="dh-btn" aria-controls="dh-design-pane" :aria-expanded="companion" :title="companion?'收起编排栏':'展开编排栏'" @click="companion=!companion"><Icon :svg="icons.messages" :size="15"/>{{companion?'收起编排栏':'展开编排栏'}}</button>
       <div class="dh-spacer"></div>
-      <span class="dh-muted">{{editable?'编排方案':previewEdition?'页面预览':'版本信息'}}</span>
+      <span class="dh-muted" role="status">{{generating?'正在更新预览…':editable?'草稿预览':previewEdition?'页面预览':'版本信息'}}</span>
     </div>
     <div class="dh-editor" :class="{'dh-expanded':!companion}">
       <div v-show="companion" id="dh-design-pane" class="dh-design">
@@ -185,22 +167,18 @@ async function copyEmbed(){
           <button v-if="!editable&&menuEdition(item,workspaceUser())" class="dh-btn" @click="takeOffline(item)">下线</button>
         </footer>
       </div>
-      <section class="dh-canvas" :aria-label="previewEdition?'页面预览':'页面方案'">
-        <Experience v-if="previewEdition" :key="previewEdition.at" :design="previewEdition.design" :notice="item.stage==='已提交'?'页面尚未发布，当前为预览体验。':undefined"/>
+      <section class="dh-canvas" :aria-label="editable?'草稿预览':previewEdition?'页面预览':'页面方案'">
+        <Experience v-if="draftPreview" :key="item.id" v-model:selected-board="focus" :design="item.draft"/>
+        <Experience v-else-if="previewEdition" :key="previewEdition.at" :design="previewEdition.design" :notice="item.stage==='已提交'?'页面尚未发布，当前为预览体验。':undefined"/>
         <div v-else class="dh-plan">
           <h2>{{item.draft.name}}</h2>
           <p class="dh-muted">{{item.draft.projectName}} · {{item.draft.boards.length}} 个页面</p>
-          <p v-if="generating" class="dh-render-status" role="status"><Icon :svg="icons.refresh" :size="14"/>正在整理页面方案…</p>
           <p v-if="!item.draft.boards.length" class="dh-empty">尚未配置页面，请在编排对话中描述需求。</p>
           <dl v-else><template v-for="b in item.draft.boards" :key="b.id"><dt>{{b.name}}</dt><dd>近 {{b.days}} 天 · 按{{b.group}}分组 · {{b.chart}}{{b.searchable?' · 可搜索':''}}{{b.downloadable?' · 可导出':''}}</dd></template></dl>
         </div>
       </section>
     </div>
   </template>
-  <AppDialog :model-value="!!code" title="iframe 嵌入代码" width="640px" @update:model-value="embedDialogId=''">
-    <p class="dh-muted">{{copyChat?copyChat.name:copyTarget?.draft.name}} · {{copyChat?copyChat.projectName:copyTarget?.draft.projectName}}</p>
-    <textarea ref="codeField" class="dh-code" readonly spellcheck="false" :value="code" aria-label="iframe 嵌入代码"/>
-    <template #footer><div class="dh-dialog-actions"><button class="dh-btn" @click="embedDialogId=''">关闭</button><button class="dh-btn primary" @click="copyEmbed">复制</button></div></template>
-  </AppDialog>
+  <EmbedCodeDialog v-if="embedDialogId" :resource="embedDialogId" :project-id="copyTarget?.draft.projectId||work.currentProjectId" @close="embedDialogId=''"/>
 </div>
 </template>
