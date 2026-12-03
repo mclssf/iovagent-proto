@@ -1,3 +1,6 @@
+import {queryTaskTrajectory} from '@/views/AgentWork/taskTrajectoryQuery';
+import {isTrajectoryTask} from '@/views/AgentWork/taskTrajectory';
+import { useVehicleQueryArchive } from './vehicleQueryArchive';
 import { defineStore } from 'pinia';
 import { usePhase1 } from './phase1';
 import type { EmailOrderScenario, Order, Project } from '@/views/AgentWork/interface';
@@ -12,6 +15,7 @@ import { evidenceDemoLimit, evidenceEnterpriseName, hasWaybillEvidenceIntent } f
 const newId = (prefix: string) => `${prefix}-${crypto.randomUUID()}`;
 const active = (run: TaskRun) => ['ready', 'running', 'stopping'].includes(run.status);
 const evidenceJobs = new Map<string, AbortController>();
+const trajectoryJobs=new Set<string>();
 
 function sampleEvent(runtime: ProjectTaskRuntime, type: EventType, source: WaybillEvent['source'], fenceId?: string): WaybillEvent | null {
   const order = runtime.orders.find(item => item.phase === '行程在途') ?? runtime.orders[0];
@@ -23,13 +27,14 @@ function sampleEvent(runtime: ProjectTaskRuntime, type: EventType, source: Waybi
 export const useAgentDailyTasks = defineStore('agentDailyTasks', {
   state: () => ({ projects: {} as Record<string, ProjectTaskRuntime>, tasks: restoreOrdinaryTasks(), now: Date.now(), storageError: '' }),
   getters: {
-    resultDownloads: state => state.tasks.flatMap(task => task.runs.flatMap(run => visibleTaskFiles(run.files).map((file, index) => ({
+    resultDownloads: state => state.tasks.filter(task=>!isTrajectoryTask(task)).flatMap(task => task.runs.flatMap(run => visibleTaskFiles(run.files).map((file, index) => ({
       id: `${task.id}:${run.id}:${index}`, taskId: task.id, taskTitle: task.name, projectId: task.projectId, runId: run.id, finishedAt: run.finishedAt ?? run.startedAt, file,
     })))).sort((a, b) => b.finishedAt - a.finishedAt),
   },
   actions: {
     persistTasks() {
       if (typeof window === 'undefined') return;
+      this.tasks.forEach(task=>useVehicleQueryArchive().numberFor(task.id,task.projectId));
       try { window.localStorage.setItem(storageKey, JSON.stringify(this.tasks)); this.storageError = ''; }
       catch { this.storageError = '浏览器存储空间不足，当前任务仍可执行和下载，刷新前请下载所需结果。'; }
     },
@@ -135,12 +140,27 @@ export const useAgentDailyTasks = defineStore('agentDailyTasks', {
       if (task.runs.some(active)) throw new Error('当前执行尚未结束');
       task.runs.unshift(makeOrdinaryRun(task)); this.persistTasks(); this.tick(); return task.runs[0]!.id;
     },
-    receiveOrdinaryResult(taskId: string, jobId: string, result: { text: string; files: NonNullable<TaskRun['files']> }) {
+    receiveOrdinaryResult(taskId: string, jobId: string, result: { text: string; files: NonNullable<TaskRun['files']>; trajectoryVehicles?:TaskRun['trajectoryVehicles'] }) {
       const task = this.tasks.find(item => item.id === taskId); const run = task?.runs.find(item => item.toolJobId === jobId);
       if (!run || run.status !== 'running' || !result.text.trim() && !result.files.length) return;
       run.status = run.progress?.failed ? run.progress.success ? 'partial' : 'failed' : 'complete';
       run.activeStep = run.steps.length; run.finishedAt = this.now; run.result = result.text; run.files = result.files;
+      run.trajectoryVehicles=result.trajectoryVehicles;
+      useVehicleQueryArchive().syncTask(task,run);
       this.persistTasks();
+    },
+    async finishTrajectoryRun(taskId:string,runId:string){
+      if(trajectoryJobs.has(runId))return;
+      const task=this.tasks.find(t=>t.id===taskId),run=task?.runs.find(r=>r.id===runId);
+      if(!task||!run||run.status!=='running')return;
+      trajectoryJobs.add(runId);
+      try{
+        const vehicles=await queryTaskTrajectory(task,progress=>{run.progress=progress;this.persistTasks();},()=>run.status!=='running'||!this.tasks.some(t=>t.id===taskId));
+        const success=vehicles.filter(v=>v.points.length).length,failed=vehicles.filter(v=>v.error).length;
+        Object.assign(run,{status:run.status==='stopping'?'stopped':failed?success?'partial':'failed':'complete',finishedAt:Date.now(),trajectoryVehicles:vehicles,files:[],activeStep:run.steps.length,result:`查询已结束。成功 ${success} 辆，失败 ${failed} 辆。\n`+vehicles.map(v=>v.plate+'：'+(v.error||'已获取轨迹')).join('\n')+'\n请在历史车辆位置轨迹列表查看在线地图。'});
+        run.skills?.forEach(skill=>skill.status=success?'success':'failed');useVehicleQueryArchive().syncTask(task,run);
+      }catch(error){Object.assign(run,{status:'failed',finishedAt:Date.now(),result:error instanceof Error?error.message:'轨迹查询失败，未自动重试。'});}
+      finally{trajectoryJobs.delete(runId);this.persistTasks();}
     },
     async finishEvidenceRun(taskId: string, runId: string, stopped = false) {
       if (evidenceJobs.has(runId)) return;
@@ -217,6 +237,7 @@ export const useAgentDailyTasks = defineStore('agentDailyTasks', {
         }
         const run = task.runs[0]; if (!run) continue;
         if (run.status === 'ready' && running < ordinaryTaskLimits.maxConcurrentRuns) { run.status = 'running'; run.startedAt = now; run.nextStepAt = now + ordinaryStepDelay(); running++; changed = true; }
+        if(isTrajectoryTask(task)&&task.scenario!=='waybill-evidence'){if(run.status==='running'){if(run.toolJobId?.startsWith('vehicle-query:')&&!trajectoryJobs.has(run.id)){Object.assign(run,{status:'failed',finishedAt:now,result:'查询中断，结果尚未确认，请核实后手动重新执行。'});changed=true;}else{run.toolJobId='vehicle-query:'+run.id;void this.finishTrajectoryRun(task.id,run.id);}}else if(run.status==='stopping'&&!trajectoryJobs.has(run.id)){run.status='stopped';run.finishedAt=now;changed=true;}continue;}
         if (run.status === 'stopping' && now >= run.nextStepAt) {
           if (task.scenario === 'waybill-evidence') { void this.finishEvidenceRun(task.id, run.id, true); continue; }
           const result = ordinaryTaskResult(task, run, true); Object.assign(run, { status: 'stopped', finishedAt: now, result: result.text, files: result.files }); run.skills?.forEach(skill => { if (skill.status !== 'success') skill.status = 'stopped'; }); changed = true; continue;

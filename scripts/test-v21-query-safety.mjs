@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const appUrl = process.env.APP_URL || 'http://127.0.0.1:4631';
+const artifacts = process.env.TEST_OUTPUT_DIR || 'outputs/tests';
+await mkdir(artifacts, { recursive: true });
+const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL || 'msedge',headless:true});
+try{
+ const page=await browser.newPage({viewport:{width:1450,height:950}}),calls=[],errors=[];let release;page.on('pageerror',e=>errors.push(e.message));
+ await page.route('**/api/company-vehicle',async route=>{const q=route.request().postDataJSON();calls.push(q);if(q.plate==='沪A12345')await new Promise(resolve=>release=resolve);await route.fulfill({contentType:'application/json',body:JSON.stringify({plate:q.plate,kind:q.kind,error:'',partial:false,queriedAt:new Date().toISOString(),mileage:null,points:[{at:'2026-12-02 10:00:00',lng:114.5,lat:37.1,km:null,stop:0,offline:0,location:'接口测试返回点',speed:0,direction:0}]})});});
+ await page.goto(appUrl+'/index/agent');await page.getByPlaceholder('发消息...').waitFor();
+ const meta=await page.evaluate(async()=>{
+  const {parseHistoryRows,useHistoryQuality}=await import('/src/pinia/historyQuality.ts');const {agentWorkData}=await import('/src/pinia/agentWork.ts');const normalized=parseHistoryRows([{'车辆号码':'苏NDJ623','车牌颜色':'黄色','轨迹开始时间':'2026/12/2 8:00','轨迹结束时间':'2026/12/2 9:00'}],'别名.xlsx');const invalid=parseHistoryRows([{'车牌号':'苏NDJ623','开始时间':'2026-11-31 00:00:00','结束时间':'2026-12-02 00:00:00'}],'无效.xlsx');
+  const history=useHistoryQuality();history.pending={projectId:agentWorkData().currentProjectId,records:[{plate:'苏NDJ623',plateColor:'黄色',start:'2026-12-02 10:00:00',end:'2026-12-02 18:00:00',source:'车辆.xlsx',row:2},{plate:'皖KR3580',plateColor:'',start:'2026-12-02 10:00:00',end:'2026-12-02 18:00:00',source:'车辆.xlsx',row:3}],issues:[]};const {task}=history.importRecords('merge');return {normalized:normalized.records[0].start,invalid:invalid.issues.length,id:task.id,owner:task.projectId};
+ });assert.equal(meta.normalized,'2026-12-02 08:00:00');assert.equal(meta.invalid,1);
+ for(let i=0;i<50;i++){if(await page.evaluate(async id=>{const {useHistoryQuality}=await import('/src/pinia/historyQuality.ts');return useHistoryQuality().tasks.find(t=>t.id===id).runs[0].status!=='running';},meta.id))break;await page.waitForTimeout(100);}
+ assert.equal(calls.length,1);await page.evaluate(async id=>{const {useHistoryQuality}=await import('/src/pinia/historyQuality.ts');const h=useHistoryQuality(),task=h.tasks.find(t=>t.id===id);task.plateColor='黄色';h.run(task,true);},meta.id);
+ for(let i=0;i<50;i++){if(await page.evaluate(async id=>{const {useHistoryQuality}=await import('/src/pinia/historyQuality.ts');return useHistoryQuality().tasks.find(t=>t.id===id).runs[0].status!=='running';},meta.id))break;await page.waitForTimeout(100);}
+ assert.deepEqual(calls.map(q=>q.plate),['苏NDJ623','皖KR3580']);
+ await page.getByPlaceholder('发消息...').fill('查询沪A12345车辆最新定位');await page.getByRole('button',{name:'发送',exact:true}).click();for(let i=0;!release&&i<50;i++)await page.waitForTimeout(50);assert(release);await page.locator('.project-switcher .el-select__wrapper').click();await page.getByRole('combobox',{name:'切换项目'}).fill('华东干线在途监控');await page.getByRole('option',{name:'华东干线在途监控',exact:true}).click();await page.getByPlaceholder('发消息...').fill('当前项目未发送草稿');release();await page.waitForTimeout(600);
+ const after=await page.evaluate(async()=>{const {agentWorkData}=await import('/src/pinia/agentWork.ts');const {useVehicleQueryArchive}=await import('/src/pinia/vehicleQueryArchive.ts');const w=agentWorkData();return {project:w.currentProjectId,draft:w.agentInput,text:w.agentMessages.map(m=>m.text).join(' '),record:useVehicleQueryArchive().records.find(r=>r.targets.some(t=>t.vehicle.plate==='沪A12345'))};});assert.equal(after.project,'P001');assert.equal(after.draft,'当前项目未发送草稿');assert(!after.text.includes('沪A12345'));assert.equal(after.record.projectId,meta.owner);assert.equal(after.record.status,'completed');
+ await page.getByRole('button',{name:'历史车辆位置轨迹',exact:true}).click();await page.setViewportSize({width:390,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.getByRole('button',{name:'打开导航',exact:true}).click();await page.getByRole('button',{name:'数字人技能',exact:true}).click();await page.getByRole('heading',{name:'数字人技能',exact:true}).waitFor();
+ assert.deepEqual(errors,[]);console.log('PASS alias headers and timestamp normalization, invalid calendar date rejection, missing color makes no request, supplement only queries unresolved vehicle, late result stays in originating project and preserves new draft, archive mobile navigation.');
+}finally{await browser.close();}

@@ -3,7 +3,8 @@ import type { PageId, Project } from '../interface';
 import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Icon } from '@packages/icon';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage, ElMessageBox, ElSelect, ElOption } from 'element-plus';
+import {useProjectTaskNotices} from '@/pinia/projectTaskNotices';
 import { agentWorkData } from '@/pinia/agentWork';
 import { useMyHumans } from '@/views/DigitalHumans/access';
 import { removeToken } from '@/utils/auth';
@@ -21,6 +22,7 @@ function openInstalled(id:string) {
   router.push({name:'agent-work-installed-human',params:{id}});
 }
 const monitoring = usePhase1();
+const taskNotices=useProjectTaskNotices();
 const counts = computed(() => {
   const project = store.currentProject;
   if (project.id !== 'MONITOR-EAST') return project;
@@ -47,6 +49,7 @@ const mainNavs=[
 const projectNavs: { icon: string; id: PageId; label: string }[] = [
   { id: 'orders', label: '运单列表', icon: strokeIconPaths.list },
   { id: 'risk', label: '异常运单列表', icon: strokeIconPaths.shield },
+  {id:'historyVehicles',label:'历史车辆位置轨迹',icon:strokeIconPaths.route},
 ];
 
 const capacityProjectNavs: Array<{ icon: string; id: PageId; label: string; skillIds: string[] }> = [
@@ -85,8 +88,8 @@ function goNav(page:PageId, query: Record<string, string> = {}) {
 }
 function startNewConversation(){store.startNewConversation();goNav('agent');}
 function openConversation(id:string){store.openConversation(id);goNav('agent');}
-function switchProject(event:Event){
-  const project=store.projects.find(p=>p.id===(event.target as HTMLSelectElement).value);
+function switchProject(projectId:string){
+  const project=store.projects.find(p=>p.id===projectId);
   if(project){store.switchProject(project);goNav('agent');}
 }
 function isNavActive(page:PageId){
@@ -159,9 +162,11 @@ function logout() {
           <button type="button" class="project-action" :class="{ 'is-active': isNavActive('projects') }" aria-label="项目管理" title="项目管理" @click="goNav('projects')"><Icon :svg="strokeIconPaths.settings" :size="13" />管理</button>
         </div>
       </div>
-      <select id="workspace-project" aria-label="切换项目" :value="store.currentProjectId" class="h-9 w-full rounded-md border border-[#deded9] bg-white pl-2.5 text-sm text-slate-900" @change="switchProject">
-        <option v-for="p in sortedProjects" :key="p.id" :value="p.id">{{ p.name }}</option>
-      </select>
+      <ElSelect id="workspace-project" class="project-switcher" aria-label="切换项目" :model-value="store.currentProjectId" filterable placeholder="选择项目" no-match-text="未找到匹配的项目" no-data-text="暂无项目" popper-class="project-switcher-popper" placement="bottom-start" @change="switchProject">
+        <ElOption v-for="p in sortedProjects" :key="p.id" :value="p.id" :label="p.name">
+          <div class="project-option"><Icon :svg="strokeIconPaths.folder" :size="14" /><span :title="p.name">{{p.name}}</span><Icon v-if="p.id===store.currentProjectId" :svg="strokeIconPaths.check" :size="14" class="project-option-check" /></div>
+        </ElOption>
+      </ElSelect>
       <div class="mt-1 flex items-center justify-between gap-2 px-2.5">
         <span class="truncate text-[11px] leading-4 text-slate-500">今日 {{ counts.total }} 单 · {{ counts.risk }} 异常</span>
         <span class="shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium leading-3.5" :class="badgeToneClass(projectStatusTone(store.currentProject.status))">{{ store.currentProject.status }}</span>
@@ -169,11 +174,11 @@ function logout() {
     </div>
     <div class="nav-body flex min-h-0 flex-1 flex-col">
     <nav aria-label="主导航" class="mx-3 grid shrink-0 gap-0.5">
-      <button v-for="item in mainNavs" :key="item.id" type="button"
+      <button v-for="item in mainNavs" :key="item.id" type="button" :aria-label="item.label"
         class="nav-entry nav-primary"
         :aria-current="isNavActive(item.id) && (item.id !== 'agent' || !store.currentConversationId) ? 'page' : undefined"
         @click="item.id === 'agent' ? startNewConversation() : goNav(item.id)">
-        <span class="nav-glyph"><Icon :svg="item.icon" :size="16" /></span>{{ item.label }}
+        <span class="nav-glyph"><Icon :svg="item.icon" :size="16" /></span>{{ item.label }}<span v-if="item.id==='dailyTasks' && taskNotices.count(store.currentProjectId)" role="status" :aria-label="taskNotices.count(store.currentProjectId)+'个任务完成未读'" class="ml-auto rounded-full bg-red-500 px-1.5 text-xs text-white">{{taskNotices.count(store.currentProjectId)}}</span>
       </button>
     </nav>
     <div class="sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 pb-4">
@@ -305,6 +310,7 @@ function logout() {
   .nav-body { overflow-y:auto; }
   .sidebar-scroll { flex:none; overflow:visible; }
 }
+.project-switcher{width:100%}.project-switcher :deep(.el-select__wrapper){min-height:40px;padding:8px 10px;border-radius:6px;background:white;box-shadow:0 0 0 1px #deded9 inset}.project-switcher :deep(.el-select__selected-item){font-size:13px;color:#172033}.project-switcher :deep(.el-select__wrapper.is-focused){box-shadow:0 0 0 1px #4775af inset}.project-option{display:flex;align-items:center;gap:9px;min-width:0}.project-option>span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.project-option-check{color:#4775af;flex-shrink:0}:global(.project-switcher-popper){max-width:calc(100vw - 24px);border-radius:6px!important}:global(.project-switcher-popper .el-select-dropdown__wrap){max-height:300px}:global(.project-switcher-popper .el-select-dropdown__item){height:36px;line-height:36px;padding:0 12px;font-size:13px}:global(.project-switcher-popper .el-select-dropdown__item.is-selected){color:#172033;background:#eef3f8;font-weight:500}
 .project-action { display: inline-flex; height: 28px; align-items: center; gap: 4px; padding: 0 8px; border-radius: 6px; font-size: 12px; color: #64748b; }
 .project-action:hover, .project-action.is-active { background: white; color: #0f172a; }
 @media (hover: none) {

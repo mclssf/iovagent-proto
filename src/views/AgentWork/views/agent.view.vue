@@ -7,6 +7,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { Icon } from '@packages/icon';
 
+import {useHistoryQuality,readHistoryFiles,parseHistoryRows} from '@/pinia/historyQuality';
+import {parseVehicleQueryTimes} from '../vehicleQueryTime';
+import HistoryImportDialog from '../component/historyImport.dialog.vue';
 import { agentWorkData, quickPrompts, rightPanelTabs } from '@/pinia/agentWork';
 import { useAgentDailyTasks } from '@/pinia/agentDailyTasks';
 import { convertGpsCoordinates, loadAMap, searchDrivingRoute, type AMapCoordinate } from '@/utils/amap';
@@ -27,6 +30,7 @@ import '../agentWorkspace.css';
 
 const store = agentWorkData();
 const dailyTasks = useAgentDailyTasks();
+const historyQuality=useHistoryQuality();
 const hasTaskRail = computed(() => Boolean(store.currentConversationId && dailyTasks.tasks.some(task =>
   task.projectId === store.currentProjectId && task.conversationId === store.currentConversationId &&
   ['ready', 'running', 'stopping'].includes(task.runs[0]?.status ?? '')
@@ -372,6 +376,27 @@ async function sendComposerMessage() {
   const text = agentInput.value.trim();
   if (!text && uploadedFiles.value.length === 0) return;
   isFollowingLatest.value = true;
+  if(/历史(?:业务)?质量分析/.test(text)){
+    const context=store.currentProjectId+':'+store.currentConversationId;
+    readingAttachments.value=true;
+    try{
+      const files=[...uploadedFiles.value];
+      let parsed;
+      if(files.length)parsed=await readHistoryFiles(files);
+      else {
+        const plates=[...new Set(text.toUpperCase().match(/[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-Z][A-Z0-9]{5,6}/g)||[])];
+        const times=parseVehicleQueryTimes(text);const color=['黄绿色','黄绿双色','黄色','蓝色','绿色','白色','黑色'].find(value=>text.includes(value));
+        if(!plates.length||times.length<2||!color){ElMessage.warning('请上传车辆列表，或补充车牌号、车牌颜色、开始时间和结束时间。');return;}
+        parsed=parseHistoryRows(plates.map(plate=>({'车牌号':plate,'车牌颜色':color,'开始时间':times[0],'结束时间':times[1]})),'会话输入');
+      }
+      if(context!==store.currentProjectId+':'+store.currentConversationId)return;
+      store.ensureConversationStarted();
+      store.agentMessages.push({role:'user',text:text+(files.length?'\n附件：'+files.map(f=>f.name).join('、'):'')});
+      store.agentMessages.push({role:'agent',text:'已识别 '+parsed.records.length+' 条有效车辆记录，请确认在当前项目创建任务。'+(parsed.issues.length?'未通过校验 '+parsed.issues.length+' 条，请查看原因。':'')});
+      historyQuality.pending={...parsed,projectId:store.currentProjectId};uploadedFiles.value=[];agentInput.value='';store.persistActiveConversationMessages();return;
+    }catch(error){ElMessage.warning(error instanceof Error?error.message:'车辆列表无法读取');return;}
+    finally{readingAttachments.value=false;}
+  }
 
   if (uploadedFiles.value.length > 0) {
     if (text && !hasVehiclePredictionIntent(text) && isDeferredWaybillImportRequest(text, uploadedFiles.value)) {
@@ -818,6 +843,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <HistoryImportDialog />
   <div class="agent-workspace" :class="{ 'has-h5': isRightPanelRendered }">
     <div class="agent-conversation-pane" :class="{ 'has-project': hasTaskRail }">
       <div class="agent-workspace-header flex h-12 shrink-0 items-center justify-between gap-4 border-b border-[#eeeeec] bg-[#fcfcfc] px-4">
@@ -1147,7 +1173,7 @@ onBeforeUnmount(() => {
             :class="badgeToneClass('green')"
           >实时同步</span>
           <a
-            v-if="isExternalH5Panel"
+            v-if="isExternalH5Panel && !store.externalH5Url.startsWith('/vehicle-query')"
             :href="store.externalH5Url"
             target="_blank"
             rel="noreferrer"

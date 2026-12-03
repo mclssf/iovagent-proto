@@ -9,6 +9,9 @@ try {
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));
   const project = page.getByRole('combobox', {name:'切换项目'});
+  const currentProjectId=()=>page.evaluate(async()=>{const {agentWorkData}=await import('/src/pinia/agentWork.ts');return agentWorkData().currentProjectId;});
+  async function selectProject(id){const name=await page.evaluate(async id=>{const {agentWorkData}=await import('/src/pinia/agentWork.ts');return agentWorkData().projects.find(p=>p.id===id).name;},id);await page.locator('.project-switcher .el-select__wrapper').click();await project.fill(name);await page.getByRole('option',{name,exact:true}).click();}
+
   const action = name => page.getByRole('button', {name, exact:true});
   const recent = page.locator('aside button[title="修改标题"]');
   const input = page.locator('main textarea:visible').first();
@@ -25,9 +28,9 @@ try {
   assert.deepEqual(await primary.getByRole('button').allInnerTexts(), ['新对话','数字人技能','企业知识库','我的数字人','做任务']);
   assert.equal(await features.getByRole('button').last().innerText(), '下载');
   assert.equal(await features.getByRole('button', {name:'做任务',exact:true}).count(), 0);
-  const home = await project.inputValue();
+  const home = await currentProjectId();
   assert.match(home, /^PDEFAULT-/);
-  assert.equal(await project.locator('option:checked').innerText(), '默认项目');
+  assert.equal(await page.locator('.project-switcher .el-select__placeholder').innerText(), '默认项目');
   await page.getByRole('heading', {name:'新对话', exact:true}).waitFor();
   assert.equal(await page.getByRole('navigation', {name:'数字人功能'}).getByRole('button', {name:'智能体工作台'}).count(), 0);
   assert.equal(await recent.count(), 5);
@@ -60,17 +63,17 @@ try {
     assert.equal(await input.inputValue(), '默认项目的未发追问');
     assert.equal(await page.locator('#project-task-card').count(), 0);
   }
-  await project.selectOption('P001');
+  await selectProject('P001');
   await page.getByText('暂无对话', {exact:true}).waitFor();
   assert.equal(await input.inputValue(), '');
   await input.fill('华东项目未发的草稿');
-  await project.selectOption(home);
+  await selectProject(home);
   await page.waitForFunction(() => document.querySelector('main textarea')?.value === '默认项目的未发追问');
   await page.reload();
   await input.waitFor();
-  assert.equal(await project.inputValue(), home);
+  assert.equal(await currentProjectId(), home);
   assert.equal(await input.inputValue(), '默认项目的未发追问');
-  assert.equal(await project.locator('option', {hasText:'默认项目'}).count(), 1);
+  assert.equal(await page.evaluate(async()=>{const {agentWorkData}=await import('/src/pinia/agentWork.ts');return agentWorkData().projects.filter(p=>p.name==='默认项目').length;}), 1);
   // Add enough real conversations through the UI to exercise two pages of history.
   for (let i=0; i<11; i++) {
     await action('新对话').click();
@@ -85,7 +88,7 @@ try {
   assert.equal(await recent.count(), 18);
   await action('收起').click();
   assert.equal(await recent.count(), 5);
-  await project.selectOption('P001');
+  await selectProject('P001');
   assert.equal(await input.inputValue(), '华东项目未发的草稿');
   await action('数字人功能').click();
   assert.equal(await action('运单列表').count(), 0);
@@ -104,7 +107,7 @@ try {
   await action('退出登录').click();
   await page.waitForURL(/login/);
   await login('workspace-check-b');
-  assert.notEqual(await project.inputValue(), home);
+  assert.notEqual(await currentProjectId(), home);
   assert.equal(await action('核查记录 10').count(), 0);
   await page.setViewportSize({width:390,height:844});
   await action('打开导航').click();

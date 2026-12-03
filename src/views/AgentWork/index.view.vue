@@ -3,6 +3,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } f
 import { useRoute } from 'vue-router';
 import { agentWorkData } from '@/pinia/agentWork';
 import { useAgentDailyTasks } from '@/pinia/agentDailyTasks';
+import {useHistoryQuality} from '@/pinia/historyQuality';
+import {useProjectTaskNotices} from '@/pinia/projectTaskNotices';
+import './history.css';
 import { usePhase1 } from '@/pinia/phase1';
 
 import MenuComp from './component/menu.comp.vue';
@@ -12,7 +15,7 @@ import { workspaceNavigation } from './workspaceNavigation';
 
 const route = useRoute();
 const isOrderListRoute = computed(() => ['agent-work-orders', 'agent-work-risk'].includes(String(route.name)));
-const isFullBleedRoute = computed(() => ['agent-work-humans', 'agent-work-installed-human', 'agent-work-agent', 'agent-work-long-tasks', 'agent-work-daily-tasks', 'agent-work-downloads', 'agent-work-detail'].includes(String(route.name)) || isOrderListRoute.value);
+const isFullBleedRoute = computed(() => ['agent-work-history-vehicles','agent-work-query-detail','agent-work-history-detail','agent-work-humans', 'agent-work-installed-human', 'agent-work-agent', 'agent-work-long-tasks', 'agent-work-daily-tasks', 'agent-work-downloads', 'agent-work-detail'].includes(String(route.name)) || isOrderListRoute.value);
 const work = agentWorkData();
 const navOpen = ref(false);
 const phone = window.matchMedia('(max-width: 700px)');
@@ -59,6 +62,8 @@ watch([()=>work.agentMessages,()=>work.agentInput],()=>work.persistActiveConvers
 watch(()=>work.projects,()=>work.persistWorkspace(),{deep:true});
 watch(()=>route.fullPath,()=>{navOpen.value=false;});
 const tasks = useAgentDailyTasks();
+const historyQuality=useHistoryQuality(),taskNotices=useProjectTaskNotices();
+watch(()=>[...tasks.tasks.map(t=>({id:t.id,projectId:t.projectId,runId:t.runs[0]?.id,status:t.runs[0]?.status})),...historyQuality.tasks.map(t=>({id:t.id,projectId:t.projectId,runId:t.runs[0]?.id,status:t.runs[0]?.status}))],items=>taskNotices.observe(items),{deep:true,immediate:true});
 const monitoring = usePhase1();
 watch(() => [monitoring.orders.map(order=>`${order.id}:${order.network?.status}`).join('|'), monitoring.anomalies.filter(item => item.status === 'active').length], () => {
   const project = work.projects.find(item => item.id === 'MONITOR-EAST');
@@ -66,7 +71,7 @@ watch(() => [monitoring.orders.map(order=>`${order.id}:${order.network?.status}`
 }, { immediate: true });
 watch(() => work.projects, (projects) => tasks.syncProjects(projects, work.ordersSeed), { immediate: true, deep: true });
 let taskClock: ReturnType<typeof setInterval> | undefined;
-onMounted(() => { taskClock = setInterval(() => { tasks.tick(); monitoring.now = Date.now(); monitoring.tick(); }, 1000); });
+onMounted(() => { taskClock = setInterval(() => { tasks.tick(); historyQuality.tick(); monitoring.now = Date.now(); monitoring.tick(); }, 1000); });
 onBeforeUnmount(() => { if (taskClock) clearInterval(taskClock); });
 </script>
 

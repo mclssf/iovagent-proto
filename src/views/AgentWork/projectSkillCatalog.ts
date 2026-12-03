@@ -39,6 +39,7 @@ export const skillTypeLabels: Record<SkillType, string> = {
 };
 
 export const defaultSkills: ProjectSkill[] = [
+  {id:'history-business-quality',name:'历史业务质量分析专家',type:'analysis',description:'按车辆列表及查询时间分析历史业务质量，在线查看车辆轨迹。',usage:'免费',icon:strokeIconPaths.route},
   ...phaseSkills.map(skill => ({ id: skill.id, name: skill.name, type: 'logistics' as const, description: skill.description, usage: '免费' as const, icon: strokeIconPaths[skill.icon] })),
   { id: vehiclePredictionSkill.id, name: vehiclePredictionSkill.name, type: 'logistics', description: vehiclePredictionSkill.description, usage: '付费', icon: strokeIconPaths.locate },
   ...monitorDefinitions.filter((monitor) => monitor.id !== 'parking').map((monitor): ProjectSkill => ({

@@ -1,3 +1,6 @@
+import {queryCompanyVehicle} from '@/api/companyVehicle';
+import {parseVehicleQueryTimes} from '@/views/AgentWork/vehicleQueryTime';
+import {useVehicleQueryArchive} from './vehicleQueryArchive';
 import { projectOrderConversation } from '@/views/Phase1/orderConversation';
 import { useLingdongSync } from './lingdongSync';
 import { migrateCapacitySkillIds } from './capacitySkills';
@@ -198,7 +201,7 @@ const projectWelcomeMessages: ChatMessage[] = [
 
 const conversationSeeds: AgentConversation[] = [];
 
-function cloneChatMessages(messages: ChatMessage[]) {
+function cloneChatMessages(messages: ChatMessage[]):ChatMessage[] {
   return messages.map((message) => ({
     ...message,
     file: message.file ? { ...message.file } : undefined,
@@ -1476,6 +1479,7 @@ export const agentWorkData = defineStore('agentWork', {
       tmsSyncCustomers: loadTmsSyncCustomers(),
       currentProjectId: projectsSeed[0]!.id,
       currentConversationId: '',
+      activeVehicleQueryId: '',
       workspaceMode: 'project' as AgentWorkspaceMode,
       showProjectModal: false,
       downloadTask: null as DownloadTask | null,
@@ -2224,6 +2228,7 @@ export const agentWorkData = defineStore('agentWork', {
     },
     /** 智能体对话：由调用方传入 `navigate`，避免 store 依赖 router */
     async appendAgentExchange(text: string | undefined, navigate: (page: PageId) => void, attachments: TaskAttachment[] = [], sourceFiles: File[] = []) {
+      this.activeVehicleQueryId='';
       if (this.agentMessages.at(-1)?.streaming) return;
       clearAgentProcessTimers();
       const raw = text ?? this.agentInput;
@@ -2231,6 +2236,34 @@ export const agentWorkData = defineStore('agentWork', {
       this.ensureConversationStarted(raw);
       const shownInput=/^(?:确认更新|取消更新) UPDATE-/.test(raw)?(raw.startsWith('确认')?'确认更新运单状态':'取消本次状态更新'):raw;
       const next: ChatMessage[] = [...this.agentMessages, { role: 'user', text: shownInput }];
+      const queryPlates:string[]=[...new Set<string>(String(raw).toUpperCase().match(/[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-Z][A-Z0-9]{5,6}/g)||[])];
+      if(!attachments.length && queryPlates.length && /轨迹|定位|位置|在哪/.test(raw) && !/分析.*风险|监听|真实性|规划/.test(raw)) {
+        const tracking=/轨迹/.test(raw);
+        const dates=parseVehicleQueryTimes(raw);
+        if(!tracking&&dates.length){this.agentMessages=[...next,{role:'agent',text:'最新定位接口不支持指定历史时刻，请查询最新位置，或提供开始、结束时间查询车辆轨迹。'}];return;}
+        const now=formatDemoDateTime(new Date());
+        if(tracking && dates.length<2){this.agentMessages=[...next,{role:'agent',text:'请补充轨迹查询的开始时间和结束时间。'}];return;}
+        const start=dates[0]?.replace(/\//g,'-')||now,end=tracking?dates[1]!.replace(/\//g,'-'):start;
+        if(!Number.isFinite(Date.parse(start))||!Number.isFinite(Date.parse(end))||tracking&&Date.parse(end)<=Date.parse(start)){this.agentMessages=[...next,{role:'agent',text:'请检查查询时间，结束时间须晚于开始时间。'}];return;}
+        const archive=useVehicleQueryArchive();
+        const record=archive.add({status:'running',type:tracking?'车辆轨迹查询':'车辆定位查询',source:this.workspaceMode==='project'?this.currentProject.name:'通用会话',projectId:this.workspaceMode==='project'?this.currentProjectId:'',targets:queryPlates.map(plate=>({vehicle:{id:crypto.randomUUID(),projectId:'',taskId:'',plate,start,end,source:'公司OpenAPI',row:0,points:[],error:''}}))});
+        record.targets.forEach(t=>{t.vehicle.projectId=record.projectId;t.vehicle.taskId=record.id;});
+        const color=raw.includes('黄绿色')?'黄绿色':raw.includes('蓝色')?'蓝色':'黄色';
+        this.agentMessages=[...next,{role:'agent',status:'处理中',text:'正在查询 '+queryPlates.join('、')+'，'+start+(tracking?' 至 '+end+'，车牌颜色：'+color:'')+'。'}];
+        const queryContext=this.currentProjectId+':'+this.currentConversationId;this.activeVehicleQueryId=record.id;
+        const outcomes=await Promise.allSettled(record.targets.map(async target=>{
+          const result=await queryCompanyVehicle({plate:target.vehicle.plate,kind:tracking?'track':'location',color,start,end});
+          target.vehicle.points=result.points;target.vehicle.error=result.error;target.vehicle.queriedAt=result.queriedAt;target.vehicle.mileage=result.mileage;
+          if(!tracking&&result.points.length){target.vehicle.start=result.points[0].at;target.vehicle.end=result.points[0].at;}
+        }));
+        outcomes.forEach((result,i)=>{if(result.status==='rejected')record.targets[i].vehicle.error=result.reason instanceof Error?result.reason.message:'车辆查询失败';});
+        record.status=record.targets.some(t=>t.vehicle.points.length)?'completed':'failed';record.completedAt=Date.now();
+        const url='/vehicle-query?taskId='+record.id;
+        const message:ChatMessage={role:'agent',title:record.type,status:record.status==='failed'?'查询失败':'已完成',text:'已查询 '+queryPlates.join('、')+'。',progressMode:true,steps:[{title:'识别车辆及时间',text:queryPlates.join('、')+'；'+start+(tracking?' 至 '+end:'')},{title:record.type,text:'整理车辆查询结果并保存任务记录。'},{title:'更新查询任务列表',text:'任务编号：'+archive.numberFor(record.id,record.projectId)}],result:'任务编号：'+archive.numberFor(record.id,record.projectId)+'\n车辆：'+queryPlates.join('、')+'\n查询时间：'+start+(tracking?' 至 '+end:'')+'\n'+(tracking?'车牌颜色：'+color+'\n':'')+record.targets.map(t=>t.vehicle.plate+'：'+(t.vehicle.error||'查询成功')+(t.vehicle.queriedAt?'；查询于 '+t.vehicle.queriedAt:'')+(t.vehicle.points.length?'；定位上报时间 '+t.vehicle.points[t.vehicle.points.length-1].at:'')).join('\n')+'\n已保存至历史车辆位置轨迹。',link:{kind:'externalH5',label:tracking?'查看车辆轨迹':'查看车辆位置',title:record.type,url}};
+        if(queryContext!==this.currentProjectId+':'+this.currentConversationId||this.activeVehicleQueryId!==record.id)return;
+        this.startDelayedAgentProcess(next,message,()=>{this.openExternalH5(url,record.type);});this.agentInput='';return;
+      }
+
       if(!attachments.length){
         const response=projectOrderConversation(raw,this.workspaceMode==='project'?this.currentProjectId:'',this.workspaceMode==='project'?this.currentProjectOrders:[],this.activeChatContext);
         if(response){this.agentMessages=[...next,response];this.agentInput='';this.persistActiveConversationMessages();return;}
@@ -2460,10 +2493,8 @@ export const agentWorkData = defineStore('agentWork', {
         return;
       }
       if (vehiclePositionRequest) {
-        const plate =
-          vehiclePositionRequest.plate ||
-          transportDemoPlates[Math.floor(Math.random() * transportDemoPlates.length)] ||
-          '沪A12345';
+        if(!vehiclePositionRequest.plate){this.agentMessages=[...next,{role:'agent',text:'请提供需要查询的完整车牌号。'}];return;}
+        const plate=vehiclePositionRequest.plate;
         const location = getVehiclePositionDemo(plate);
         const processMessage = createVehiclePositionProcessMessage(plate, location);
         this.startDelayedAgentProcess(next, processMessage, () => {

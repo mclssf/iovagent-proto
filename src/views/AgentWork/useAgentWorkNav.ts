@@ -9,6 +9,8 @@ import { agentWorkData } from '@/pinia/agentWork';
 
 /** 与 `router/index` 中子路由 `name` 一致 */
 export const agentWorkRouteName: Record<PageId, string> = {
+  historyVehicles: 'agent-work-history-vehicles',
+  historyDetail: 'agent-work-history-detail',
   humans: 'agent-work-humans',
   agent: 'agent-work-agent',
   skills: 'agent-work-skills',

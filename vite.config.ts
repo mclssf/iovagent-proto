@@ -1,4 +1,6 @@
+import { companyVehiclePlugin } from './api/company-vehicle.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 
 import tailwindcss from '@tailwindcss/vite';
@@ -67,6 +69,19 @@ function amapIntegration(env: Record<string, string>): Plugin {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
+  // The project launcher can retain empty VITE_* values from an earlier start.
+  // Use explicitly saved local AMap settings for both client and security proxy.
+  for (const filename of ['.env.local', `.env.${mode}.local`]) {
+    try {
+      const local = readFileSync(new URL(filename, import.meta.url), 'utf8');
+      for (const line of local.split(/\r?\n/)) {
+        const match = /^\s*(?:export\s+)?(VITE_AMAP_KEY|AMAP_SECURITY_CODE)\s*=\s*(.*?)\s*$/.exec(line);
+        if (!match) continue;
+        const raw = match[2];
+        env[match[1]] = /^(['"]).*\1$/.test(raw) ? raw.slice(1, -1) : raw.replace(/\s+#.*$/, '').trim();
+      }
+    } catch { /* Keep standard environment configuration if no local file exists. */ }
+  }
   const mcpProxyHeaders: Record<string, string> = {};
 
   if (env.MCP_AUTHORIZATION) {
@@ -78,8 +93,10 @@ export default defineConfig(({ mode }) => {
 
   return {
     base: env.VITE_BASE || '/',
+    define: { 'import.meta.env.VITE_AMAP_KEY': JSON.stringify(env.VITE_AMAP_KEY || '') },
     plugins: [
       amapIntegration(env),
+      companyVehiclePlugin(env),
       vue(),
       tailwindcss(),
       ElementPlus({

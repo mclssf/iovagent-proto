@@ -8,6 +8,8 @@ export function handleRouter(_routerList: any) {
   router = createRouter({
     history: import.meta.env.VITE_ROUTER_HISTORY === 'hash' ? createWebHashHistory(import.meta.env.VITE_BASE) : createWebHistory(import.meta.env.VITE_BASE),
     routes: [
+      {path:'/vehicle-query',name:'vehicle-query-detail',component:()=>import('@/views/AgentWork/views/vehicleQueryDetail.view.vue')},
+      {path:'/exported-track',name:'exported-track',component:()=>import('@/views/AgentWork/views/exportedTrack.view.vue')},
       {
         path: '/',
         name: 'main',
@@ -48,6 +50,9 @@ export function handleRouter(_routerList: any) {
             name: 'agent-work-installed-human',
             component: () => import('@/views/DigitalHumans/InstalledView.vue'),
           },
+          {path:'history-vehicles',name:'agent-work-history-vehicles',component:()=>import('@/views/AgentWork/views/historyVehicles.view.vue')},
+          {path:'query-detail',name:'agent-work-query-detail',component:()=>import('@/views/AgentWork/views/vehicleQueryDetail.view.vue')},
+          {path:'history-detail',name:'agent-work-history-detail',component:()=>import('@/views/AgentWork/views/historyDetail.view.vue')},
           {
             path: 'agent',
             name: 'agent-work-agent',
