@@ -42,6 +42,6 @@ defineProps<{ source: WechatEmployeeSource }>();
     <p v-if="source.onlineStatus === 'offline'" class="mt-4 rounded-md bg-amber-50 px-3 py-2.5 text-xs leading-6 text-amber-900">
       微信账号当前离线，暂不获取新消息。已有绑定和项目配置保留，账号上线后继续获取。
     </p>
-    <p class="mt-4 text-xs leading-6 text-slate-500">每位群消息录单员对应一个微信账号和一个来源群，绑定由企业管理员维护。</p>
+    <p class="mt-4 text-xs leading-6 text-slate-500">每位群消息录单员对应一个微信账号和一个来源群，绑定关系在运营后台维护。</p>
   </div>
 </template>

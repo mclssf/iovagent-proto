@@ -12,12 +12,11 @@
 .dh-access-form select {padding-right:32px}
 .dh-access-form :is(input,select):focus-visible {outline:2px solid #4d84bd;outline-offset:1px}
 .dh-credential-row {display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding-top:12px;border-top:1px solid #e1e5e1}
-.dh-access-form details {font-size:12px;color:#485950;overflow-wrap:anywhere}
-.dh-access-form summary {cursor:pointer;font-weight:600}
-.dh-access-form details p {margin-top:8px}
+.dh-access-form textarea:not(.dh-code),.dh-review-note select{border:1px solid #b9c2cd;border-radius:6px;padding:6px 10px;min-width:0;color:#273444}
+.dh-audit summary{cursor:pointer;color:#245dba}
+.dh-audit{padding:8px 0;color:#566474;font-size:12px}.dh-audit p{margin-block:4px}
 .dh-access-form>.dh-btn {justify-self:start}
-.dh-access-error {color:#a33530}.dh-access-ok {color:#176044}
-.dh-verify-frame {width:100%;height:clamp(200px,36dvh,380px);border:1px solid #dce2de;border-radius:6px}
+.dh-access-error {color:#a33530}
 .dh-page button,.dh-widget button,.dh-btn,.dh-link {cursor:pointer}
 .dh-page button:disabled,.dh-widget button:disabled,.dh-btn:disabled {cursor:not-allowed;opacity:.45}
 .dh-btn,.dh-link,.dh-send,.dh-icon,.dh-swatches button {display:inline-flex;align-items:center;justify-content:center;gap:6px}

@@ -7,15 +7,24 @@ export interface Design {
   sourceUrl: string; radius?:number; compact?:boolean; boards: Board[]; skills: {id:string;name:string}[];
   total: number; risk: number; asOf: string;
 }
-export interface Edition { version: number; at: string; design: Design; reviewedBy?:string; reviewedAt?:string }
-export type Stage = '待提交'|'已提交'|'已发布'|'已退回'|'已下线';
+export interface Edition { version: number; at: string; design: Design; reviewedBy?:string; reviewedAt?:string; note?:string; deploymentNote?:string }
+export type Stage = '待提交'|'已提交'|'待部署'|'部署失败'|'待发布'|'已发布'|'已退回'|'已下线';
+export interface ReleaseEvent { at:string; actor:string; action:string; version:number; note:string }
 export interface DigitalHuman {
-  id:string; owner:string; cid:string; stage:Stage; draft:Design; messages:Message[];
+  id:string; owner:string; cid:string; stage:Stage; draft:Design; working?:Design; messages:Message[];
   candidate?:Edition; published?:Edition; offlineAt?:string; offlineBy?:string; reviewer?:string; feedback?:string; updated:string;
+  releases?:Edition[]; submissions?:Edition[]; events?:ReleaseEvent[]; lastVersion?:number;
 }
-export function menuEdition(r:DigitalHuman,user:string):Edition|undefined {
-  if(r.owner===user && r.stage==='已提交' && r.candidate)return r.candidate;
-  return r.offlineAt ? undefined : r.published;
+export const inReview=(stage:Stage)=>['已提交','待部署','部署失败','待发布'].includes(stage);
+export const hasPreview=(r:DigitalHuman)=>!!r.candidate && inReview(r.stage) &&
+  (!r.offlineAt || r.candidate.at>r.offlineAt);
+// Editions keep their original integer identity for historical records and rollback.
+export const versionLabel=(sequence?:number)=>sequence!==undefined&&Number.isSafeInteger(sequence)&&sequence>0 ? `1.${sequence-1}` : '-';
+export const online=(r:DigitalHuman)=>r.offlineAt ? undefined : r.published;
+export const candidateLabel=(r:DigitalHuman)=>r.stage==='已提交'?'待审核':['已发布','已下线'].includes(r.stage)?'—':r.stage;
+export const userStatus=(r:DigitalHuman)=>inReview(r.stage)?'待审核':r.stage==='已退回'?'已退回':r.stage==='已发布'&&online(r)?'已发布':'草稿';
+export function menuEdition(r:DigitalHuman):Edition|undefined {
+  return online(r) || (hasPreview(r) ? r.candidate : undefined);
 }
 export const templates = [
   { kind:'arrival', name:'到货准时看板', icon:'alarmClock', description:'准时率、到货单量与履约分布', color:'#287b70' },

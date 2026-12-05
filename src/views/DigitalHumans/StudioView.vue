@@ -3,20 +3,24 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Icon } from '@packages/icon';
+import AppDialog from '@/components/AppDialog.vue';
 import EmbedCodeDialog from './EmbedCodeDialog.vue';
 import WorkspaceHeadingIcon from '../AgentWork/component/workspaceHeadingIcon.vue';
 import { strokeIconPaths as icons } from '../AgentWork/strokeIconPaths';
 import { workspaceUser } from '../AgentWork/projectWorkspace';
 import { useMyHumans } from './access';
-import { interpret, menuEdition, now, templates, timeLabel, type Design, type DigitalHuman } from './model';
+import { interpret, versionLabel, online, userStatus, hasPreview, inReview, now, templates, timeLabel, type Design, type DigitalHuman } from './model';
 import { palettes, readHostTheme } from './branding';
 import Experience from './Experience.vue';
 import HumanWidget from './HumanWidget.vue';
 import CreateWorkspace from './CreateWorkspace.vue';
 import bot from '@/assets/imgs/digital-dispatcher.webp';
 import './studio.css';
-const {work,store,customer,mine,chat}=useMyHumans(),route=useRoute(),router=useRouter();
-const item=computed(()=>mine.value.find(r=>r.id===route.query.edit));
+const {work,store,customer,pages:library,chat}=useMyHumans(),route=useRoute(),router=useRouter();
+const item=computed(()=>{
+  const r=library.value.find(r=>r.id===route.query.edit);
+  return r?.working && r.stage==='待提交'?{...r,draft:r.working}:r;
+});
 const creating=computed(()=>route.query.create==='1'&&!route.query.edit);
 const prompt=ref(''),focus=ref(''),starting=ref(false),companion=ref(true),generatingId=ref('');
 const generating=computed(()=>!!item.value&&generatingId.value===item.value.id);
@@ -30,10 +34,21 @@ function showGeneration(id:string){
 onBeforeUnmount(()=>clearTimeout(generationTimer));
 const promptField=ref<HTMLTextAreaElement>();
 const busy=ref(false),embedDialogId=ref(''),log=ref<HTMLElement>();
-const copyTarget=computed(()=>mine.value.find(r=>r.id===embedDialogId.value&&r.published&&!r.offlineAt));
+const copyTarget=computed(()=>store.list.find(r=>r.cid===customer.value.cid&&r.id===embedDialogId.value&&r.published&&!r.offlineAt));
 const editable=computed(()=>item.value?.stage==='待提交');
 const draftPreview=computed(()=>editable.value && !!item.value?.draft.boards.length);
-const previewEdition=computed(()=>item.value?.stage==='已提交'?item.value.candidate:item.value?.stage==='已发布'?item.value.published:undefined);
+const previewEdition=computed(()=>item.value && (hasPreview(item.value)||item.value.stage==='已退回'?item.value.candidate:online(item.value)));
+const submitting=ref(false),submitStamp=ref(''),summary=ref('');
+function confirmSubmit(){
+  if(!item.value)return;
+  run(()=>{store.submit(item.value!.id,summary.value,submitStamp.value);submitting.value=false;ElMessage.success('已提交审核');});
+}
+function save(){
+  const r=item.value;if(!r)return;
+  run(()=>{store.saveDraft(r.id,r.updated);ElMessage.success('修改已保存');});
+}
+function beginSubmit(){submitStamp.value=item.value!.updated;summary.value=item.value!.draft.boards.map(b=>b.name).join('、');submitting.value=true;}
+watch(()=>item.value?.id,()=>{submitting.value=false;},{immediate:true});
 function run(fn:()=>void){try{fn();}catch(e){ElMessage.error((e as Error).message);}}
 function openCreate(){router.push({name:'agent-work-humans',query:{create:'1'}});}
 function suggest(templateName:string){
@@ -82,19 +97,19 @@ async function say(text:string){
   try{
     const appearance=await requestedStyle(request,r.draft);
     if(item.value?.id!==r.id)return;
-    store.edit(r.id,rec=>{
-      const a=interpret(rec.draft.boards,request,focus.value);rec.draft.boards=a.boards;focus.value=a.focus;
-      Object.assign(rec.draft,appearance.patch);
-      rec.messages.push({role:'user',text:request},{role:'agent',text:[a.changed||!appearance.reply?a.reply:'',appearance.reply].filter(Boolean).join('\n')});
+    store.edit(r.id,r.updated,(design,messages)=>{
+      const a=interpret(design.boards,request,focus.value);design.boards=a.boards;focus.value=a.focus;
+      Object.assign(design,appearance.patch);
+      messages.push({role:'user',text:request},{role:'agent',text:[a.changed||!appearance.reply?a.reply:'',appearance.reply].filter(Boolean).join('\n')});
     });
     prompt.value='';showGeneration(r.id);nextTick(()=>{if(log.value)log.value.scrollTop=log.value.scrollHeight;});
   }catch(e){ElMessage.error((e as Error).message);}finally{busy.value=false;}
 }
 async function takeOffline(r:DigitalHuman){
   const {id,updated}=r;
-  const message='下线后，「'+r.draft.name+'」将从「'+r.draft.projectName+'」的数字人功能菜单移除，配置会保留。'+(r.stage==='已提交'?'本次审核申请也会撤回。':'');
+  const message='下线后，「'+r.draft.name+'」将从「'+r.draft.projectName+'」的数字人功能菜单移除，配置会保留。';
   try{await ElMessageBox.confirm(message,'下线数字人',{confirmButtonText:'确认下线',cancelButtonText:'取消',type:'warning'});}catch{return;}
-  run(()=>{store.takeOffline(id,workspaceUser(),customer.value.cid,updated);ElMessage.success('数字人已下线');});
+  run(()=>{store.takeOffline(id,updated);ElMessage.success('数字人已下线');});
 }
 </script>
 <template>
@@ -103,8 +118,8 @@ async function takeOffline(r:DigitalHuman){
     <template v-if="item"><span class="dh-crumb">/</span><strong class="dh-truncate">{{item.draft.name}}</strong></template>
     <template v-else-if="creating"><span class="dh-crumb">/</span><strong>创建数字人功能</strong></template>
     <div class="dh-spacer"></div>
-    <button v-if="!item&&!creating" class="dh-btn" @click="router.push({name:'agent-work-embed-management'})"><Icon :svg="icons.settings" :size="15"/>嵌入管理</button>
-    <button v-if="item?.stage==='已发布'" class="dh-btn primary" @click="embedDialogId=item.id"><Icon :svg="icons.fileCode" :size="15"/>复制 iframe 嵌入代码</button>
+    <button v-if="!item&&!creating" class="dh-btn" @click="router.push({name:'agent-work-embed-management'})"><Icon :svg="icons.settings" :size="15"/>嵌入数字人</button>
+    <button v-if="item&&online(item)" class="dh-btn primary" @click="embedDialogId=item.id"><Icon :svg="icons.fileCode" :size="15"/>嵌入数字人</button>
     <button v-if="item||creating" class="dh-btn" @click="router.push({name:'agent-work-humans'})">返回列表</button>
   </header>
   <CreateWorkspace v-if="creating" :projects="work.projects" :current="work.currentProjectId" :pending="starting" @generate="create"/>
@@ -121,13 +136,13 @@ async function takeOffline(r:DigitalHuman){
       <p v-else class="dh-empty">当前没有可用项目</p>
     </section>
     <section class="dh-library-pages" aria-labelledby="dh-pages-title">
-      <header class="dh-library-head"><h2 id="dh-pages-title">我的数字人功能 <small>{{mine.length}}</small></h2>
+      <header class="dh-library-head"><h2 id="dh-pages-title">我的数字人功能 <small>{{library.length}}</small></h2>
         <button class="dh-btn primary" @click="openCreate()"><Icon :svg="icons.plus" :size="14"/>创建数字人功能</button>
       </header>
-      <div v-if="mine.length" class="dh-table-wrap"><table class="dh-table"><thead><tr><th>名称</th><th>系统接入</th><th>项目</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead><tbody>
-        <tr v-for="r in mine" :key="r.id"><td><strong>{{r.draft.name}}</strong></td><td><button v-if="r.stage==='已发布'" class="dh-btn" @click="embedDialogId=r.id"><Icon :svg="icons.fileCode" :size="15"/>复制 iframe 嵌入代码</button><span v-else>—</span></td><td>{{r.draft.projectName}}</td><td><span class="dh-status" :data-state="r.stage">{{r.stage}}</span></td><td>{{timeLabel(r.updated)}}</td><td>
-          <button class="dh-link" @click="open(r.id)">{{r.stage==='待提交'?'编辑':r.stage==='已提交'||r.stage==='已发布'?'预览':'打开'}}</button>
-          <button v-if="r.stage!=='待提交'&&menuEdition(r,workspaceUser())" class="dh-link" @click="takeOffline(r)">下线</button>
+      <div v-if="library.length" class="dh-table-wrap"><table class="dh-table"><thead><tr><th>名称</th><th>系统接入</th><th>项目</th><th>状态</th><th>当前版本号</th><th>更新时间</th><th>操作</th></tr></thead><tbody>
+        <tr v-for="r in library" :key="r.id"><td><strong>{{r.draft.name}}</strong></td><td><button v-if="online(r)" class="dh-btn" @click="embedDialogId=r.id"><Icon :svg="icons.fileCode" :size="15"/>嵌入数字人</button><span v-else>—</span></td><td>{{r.draft.projectName}}</td><td><span class="dh-status" :data-state="userStatus(r)">{{userStatus(r)}}</span></td><td>{{versionLabel(r.published?.version)}}</td><td>{{timeLabel(r.updated)}}</td><td>
+          <button class="dh-link" @click="open(r.id)">{{r.stage==='待提交'?'编辑':r.stage==='已退回'?'查看意见':'预览'}}</button>
+          <button v-if="online(r)" class="dh-link" @click="takeOffline(r)">下线</button>
         </td></tr>
       </tbody></table></div>
       <section v-else class="dh-first" aria-labelledby="dh-first-title">
@@ -143,11 +158,11 @@ async function takeOffline(r:DigitalHuman){
     <div class="dh-work-tools">
       <button class="dh-btn" aria-controls="dh-design-pane" :aria-expanded="companion" :title="companion?'收起编排栏':'展开编排栏'" @click="companion=!companion"><Icon :svg="icons.messages" :size="15"/>{{companion?'收起编排栏':'展开编排栏'}}</button>
       <div class="dh-spacer"></div>
-      <span class="dh-muted" role="status">{{generating?'正在更新预览…':editable?'草稿预览':previewEdition?'页面预览':'版本信息'}}</span>
+      <span class="dh-muted" role="status">{{generating?'正在更新预览…':editable?(item.working?'修改待保存':'修改已保存'):previewEdition?'预览成功':'版本信息'}}</span>
     </div>
     <div class="dh-editor" :class="{'dh-expanded':!companion}">
       <div v-show="companion" id="dh-design-pane" class="dh-design">
-        <div class="dh-section-head"><div><h2>页面编排</h2><small>{{item.draft.projectName}} · {{item.draft.company}}</small></div><span class="dh-status" :data-state="item.stage">{{item.stage}}</span></div>
+        <div class="dh-section-head"><div><h2>页面编排</h2><small>{{item.draft.projectName}} · {{item.draft.company}}</small></div><span class="dh-status" :data-state="userStatus(item)">{{userStatus(item)}}</span></div>
         <p v-if="item.feedback" class="dh-notice">审核意见：{{item.feedback}}</p>
         <div ref="log" class="dh-design-log">
           <div v-if="!item.messages.length" class="dh-start"><Icon :svg="icons.panels" :size="26"/><h3>{{item.draft.boards.length?'还想怎样调整页面？':'想让数字人展示什么？'}}</h3>
@@ -162,14 +177,15 @@ async function takeOffline(r:DigitalHuman){
           <div><span>{{item.draft.boards.find(b=>b.id===focus)?.name||'页面编排'}}</span><button class="dh-send" :disabled="!prompt.trim()||generating||busy" aria-label="发送调整要求" @click="say(prompt)"><Icon :svg="icons.arrowUp"/></button></div>
         </div>
         <footer class="dh-editor-foot">
-          <button v-if="editable" class="dh-btn primary" :disabled="busy||generating||!item.draft.boards.length" @click="run(()=>store.submit(item!.id))"><Icon :svg="icons.check" :size="14"/>提交审核</button>
-          <button v-if="!editable && item.stage!=='已提交'" class="dh-btn" @click="run(()=>store.revise(item!.id))">继续修改</button>
-          <button v-if="!editable&&menuEdition(item,workspaceUser())" class="dh-btn" @click="takeOffline(item)">下线</button>
+          <button v-if="editable" class="dh-btn" :class="{primary:item.working}" :disabled="busy||generating||!item.working" @click="save">保存修改</button>
+          <button v-if="editable" class="dh-btn" :class="{primary:!item.working}" :disabled="busy||generating||!!item.working||!item.draft.boards.length" @click="beginSubmit"><Icon :svg="icons.check" :size="14"/>提交审核</button>
+          <button v-if="!editable && !inReview(item.stage)" class="dh-btn" @click="run(()=>store.revise(item!.id))">继续修改</button>
+          <button v-if="online(item)" class="dh-btn" @click="takeOffline(item)">下线</button>
         </footer>
       </div>
       <section class="dh-canvas" :aria-label="editable?'草稿预览':previewEdition?'页面预览':'页面方案'">
         <Experience v-if="draftPreview" :key="item.id" v-model:selected-board="focus" :design="item.draft"/>
-        <Experience v-else-if="previewEdition" :key="previewEdition.at" :design="previewEdition.design" :notice="item.stage==='已提交'?'页面尚未发布，当前为预览体验。':undefined"/>
+        <Experience v-else-if="previewEdition" :key="previewEdition.at" :design="previewEdition.design" :notice="hasPreview(item)?'送审版本预览，仅供项目验收。':undefined"/>
         <div v-else class="dh-plan">
           <h2>{{item.draft.name}}</h2>
           <p class="dh-muted">{{item.draft.projectName}} · {{item.draft.boards.length}} 个页面</p>
@@ -179,6 +195,9 @@ async function takeOffline(r:DigitalHuman){
       </section>
     </div>
   </template>
+  <AppDialog v-if="submitting && item" :model-value="true" title="提交审核" @update:model-value="submitting=false">
+    <div class="dh-access-form"><p>{{item.draft.name}} · {{item.draft.projectName}}</p><label>本次提交内容<textarea v-model.trim="summary" maxlength="240" rows="3"/></label><p class="dh-muted">提交后可在所属项目内预览此版本，现有正式版不受影响。</p></div>
+    <template #footer><div class="dh-dialog-actions"><button class="dh-btn" @click="submitting=false">取消</button><button class="dh-btn primary" :disabled="!summary" @click="confirmSubmit">确认提交</button></div></template></AppDialog>
   <EmbedCodeDialog v-if="embedDialogId" :resource="embedDialogId" :project-id="copyTarget?.draft.projectId||work.currentProjectId" @close="embedDialogId=''"/>
 </div>
 </template>
