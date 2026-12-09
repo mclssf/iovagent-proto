@@ -5,6 +5,7 @@ import { workspaceUser } from '@/views/AgentWork/projectWorkspace';
 import type { Design } from '@/views/DigitalHumans/model';
 
 export const chatResource = 'project-chat';
+export const chatPageId=(cid:string)=>chatResource+':'+encodeURIComponent(cid);
 const systemPrefix = 'iovagent:embed-system:v1:';
 const ticketPrefix = 'iovagent:embed-ticket:v1:';
 export interface EmbedSystem {
@@ -14,11 +15,22 @@ export interface EmbedSystem {
   chat?: Design;
   environment?:'生产'|'测试';
 }
-interface CustomerSession { employeeId: string; mayAccessPage: boolean }
-interface Ticket { app: string; resource: string; revision: number; expires: number; employee:string; cid:string; project:string }
+interface CustomerSession { employeeId: string; mayAccessPage: boolean; projectIds?:string[] }
+interface Ticket { app: string; resource: string; revision: number; expires: number; employee:string; cid:string; project?:string; projectIds?:string[] }
 const chatKey = (cid: string, project: string) => 'iovagent:embed-chat:v1:'+JSON.stringify([cid,project]);
-export function rememberProjectChat(cid: string, chat: Design) {
-  localStorage.setItem(chatKey(cid,chat.projectId), JSON.stringify(chat));
+const catalogKey = (cid:string) => 'iovagent:chat-projects:v1:'+cid;
+export function rememberProjectChats(cid:string, projects:Design[]) {
+  try { localStorage.setItem(catalogKey(cid),JSON.stringify(projects)); }
+  catch { /* A failed snapshot must not block in-app preview. */ }
+}
+function catalog(cid:string):Design[]|undefined {
+  try {
+    const value=JSON.parse(localStorage.getItem(catalogKey(cid)) || 'null');
+    return Array.isArray(value) ? value : undefined;
+  } catch { return []; }
+}
+function chatDesign(s:EmbedSystem,chat:Design) {
+  return s.environment==='测试' ? {...chat,total:0,risk:0} : chat;
 }
 const random = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, '0')).join('');
 async function digest(value: string) {
@@ -65,10 +77,13 @@ export const useEmbedSystems = defineStore('embedSystems', () => {
   function design(s: EmbedSystem, resource: string, project = s.chat?.projectId) {
     if (resource === chatResource) {
       if (!project) return;
-      let chat = s.chat;
-      try { chat = JSON.parse(localStorage.getItem(chatKey(s.cid,project)) || 'null') ?? chat; } catch { /* Legacy snapshot may still be available. */ }
+      const projects=catalog(s.cid);
+      let chat = projects ? projects.find(p=>p.projectId===project) : s.chat;
+      if (!projects) {
+        try { chat = JSON.parse(localStorage.getItem(chatKey(s.cid,project)) || 'null') ?? chat; } catch { /* Legacy snapshot may still be available. */ }
+      }
       if (chat?.projectId !== project) return;
-      return s.environment==='测试' ? {...chat,total:0,risk:0} : chat;
+      return chatDesign(s,chat);
     }
     const r = humans.records[resource];
     if (s.environment!=='测试' && r && r.cid === s.cid && !r.offlineAt && r.published) return r.published.design;
@@ -76,10 +91,10 @@ export const useEmbedSystems = defineStore('embedSystems', () => {
   function checkForm(s: EmbedSystem) {
     s.name = s.name.trim();
     if (!s.name || s.name.length > 50) throw Error('请填写 1 至 50 字的系统名称。');
-    if (Object.values(systems.value).some(a => a.id !== s.id && a.cid === s.cid && (a.environment||'生产')===(s.environment||'生产') && a.name === s.name)) throw Error('该企业和环境已有同名系统，请复用已有 App ID。');
+    if (Object.values(systems.value).some(a => a.id !== s.id && a.cid === s.cid && a.name === s.name)) throw Error('该企业已有同名系统，请复用已有 App ID。');
   }
-  function create(cid: string, name: string, credential: Pick<EmbedSystem, 'id' | 'digest'>, environment:EmbedSystem['environment']='生产') {
-    const s: EmbedSystem = { id: credential.id, cid, owner: workspaceUser(), name, environment,enabled: true, revision: 1, digest: credential.digest };
+  function create(cid: string, name: string, credential: Pick<EmbedSystem, 'id' | 'digest'>) {
+    const s: EmbedSystem = { id: credential.id, cid, owner: workspaceUser(), name, enabled: true, revision: 1, digest: credential.digest };
     if (read(s.id)) throw Error('该接入凭证已存在，请重新打开创建窗口。');
     checkForm(s); save(s);
   }
@@ -103,20 +118,36 @@ export const useEmbedSystems = defineStore('embedSystems', () => {
     localStorage.removeItem(systemPrefix + id);
     delete systems.value[id];
   }
-  function allow(s: EmbedSystem | undefined, resource: string, project?:string) {
+  function allow(s: EmbedSystem | undefined, resource: string, project?:string, projectIds?:string[]) {
     if (!s?.enabled) throw Error('接入系统不可用或已停用。');
+    if(resource===chatPageId(s.cid)){
+      const chats=(catalog(s.cid) || []).filter(p=>Array.isArray(projectIds)&&projectIds.includes(p.projectId));
+      if(!chats.length)throw Error('当前员工没有可访问的项目。');
+      return {system:s,chats:chats.map(p=>chatDesign(s,p)),project:undefined};
+    }
     if(resource!==chatResource && humans.records[resource]?.offlineAt)throw Error('功能已下线。');
-    if (!design(s, resource, project)) throw Error('当前企业或环境没有可接入的此页面。');
-    return s;
+    const page=design(s,resource,project);
+    if (!page) throw Error('该系统无法访问此页面。');
+    return {system:s,chats:resource===chatResource?[page]:[],project:page.projectId};
   }
   async function issue(id: string, secret: string, resource: string, session: CustomerSession, project?:string) {
     const hash = await digest(secret);
     const current = read(id);
     if (!current || hash !== current.digest) throw Error('App Secret 不正确或已更换。');
     if (!session?.employeeId || session.mayAccessPage !== true) throw Error('当前员工没有页面访问权限。');
-    const s = allow(current, resource, project);
+    // Existing project-specific integrations remain restricted to their original project.
+    if(resource.startsWith(chatResource+':') && resource!==chatPageId(current.cid)){
+      const parts=resource.split(':');
+      if(parts.length!==3||parts[1]!==encodeURIComponent(current.cid)||!parts[2])throw Error('无权访问此项目聊天。');
+      const chatProject=decodeURIComponent(parts[2]);
+      if(project && project!==chatProject)throw Error('项目不匹配。');
+      project=chatProject;resource=chatResource;
+    }
+    const {system:s,chats,project:target}=allow(current,resource,project,session.projectIds);
+    if(target && session.projectIds && !session.projectIds.includes(target))throw Error('当前员工没有项目访问权限。');
     const raw = random();
-    const ticket: Ticket = { app: id, resource, employee:session.employeeId, cid:s.cid,project:design(s,resource,project)!.projectId,revision: s.revision, expires: Date.now() + 60_000 };
+    const ticket: Ticket = { app: id, resource, employee:session.employeeId, cid:s.cid,project:target,
+      projectIds:target?undefined:chats.map(p=>p.projectId),revision: s.revision, expires: Date.now() + 60_000 };
     for (const k of Object.keys(localStorage).filter(k => k.startsWith(ticketPrefix))) {
       try { if (JSON.parse(localStorage.getItem(k) || 'null')?.expires > Date.now()) continue; } catch { /* Cleanup. */ }
       localStorage.removeItem(k);
@@ -131,10 +162,11 @@ export const useEmbedSystems = defineStore('embedSystems', () => {
     const key = ticketPrefix + await digest(raw);
     return navigator.locks.request(key, () => {
       const t: Ticket | null = JSON.parse(localStorage.getItem(key) || 'null');
-      const s = allow(read(id), resource, project);
-      if (!t || t.expires <= Date.now() || t.app !== id || t.resource !== resource || t.revision !== s.revision||!t.employee||t.cid!==s.cid||t.project!==design(s,resource,project)?.projectId) throw Error('访问票据无效或已过期。');
+      if (!t || t.expires <= Date.now() || t.app !== id || t.resource !== resource || !t.employee) throw Error('访问票据无效或已过期。');
+      const {system:s,chats,project:target}=allow(read(id),resource,project,t.projectIds);
+      if(t.revision!==s.revision||t.cid!==s.cid||t.project!==target)throw Error('访问票据无效或已过期。');
       localStorage.removeItem(key);
-      return t.revision;
+      return {revision:t.revision,chats};
     });
   }
   return { systems, create, configure, rotate, setEnabled, deleteDisabled, issue, redeem, design };

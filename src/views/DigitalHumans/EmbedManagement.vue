@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Icon } from '@packages/icon';
 import AppDialog from '@/components/AppDialog.vue';
@@ -8,12 +8,15 @@ import { prepareEmbedCredentials, useEmbedSystems, type EmbedSystem } from '@/pi
 import WorkspaceHeadingIcon from '../AgentWork/component/workspaceHeadingIcon.vue';
 import { strokeIconPaths as icons } from '../AgentWork/strokeIconPaths';
 import { useMyHumans } from './access';
+import EmbedGuide from './EmbedGuide.vue';
 import './studio.css';
 const { customer } = useMyHumans(), access = useEmbedSystems(), router = useRouter();
 const cid = computed(() => customer.value.cid);
 const rows = computed(() => Object.values(access.systems).filter(s => s.cid === cid.value));
 type Mode = '' | 'create' | 'edit' | 'secret';
-const mode = ref<Mode>(''), selected = ref(''), name = ref(''), environment=ref<'生产'|'测试'>('生产');
+const mode = ref<Mode>(''), selected = ref(''), name = ref('');
+const route = useRoute();
+const guide = computed(() => route.query.guide === '1');
 const draft = ref<Awaited<ReturnType<typeof prepareEmbedCredentials>>>();
 const rotatedSecret = ref(''), revealed = computed(() => draft.value?.secret || rotatedSecret.value);
 const secretField = ref<HTMLInputElement>(), error = ref('');
@@ -21,11 +24,11 @@ const current = computed(() => rows.value.find(s => s.id === selected.value));
 let generation = 0;
 function close() { generation++; mode.value = ''; selected.value = ''; draft.value = undefined; rotatedSecret.value = ''; error.value = ''; }
 watch(cid, close);
+watch(guide, close);
 watch(current, (s, previous) => { if (!s && previous && selected.value === previous.id) close(); });
 onBeforeUnmount(close);
 function open(action: Mode, s?: EmbedSystem) {
   close(); selected.value = s?.id || ''; mode.value = action; name.value = s?.name || '';
-  environment.value=s?.environment||'生产';
 }
 async function openCreate() {
   open('create');
@@ -41,7 +44,7 @@ function submit() {
     if (mode.value === 'edit' && current.value) {
       access.configure(current.value.id, cid.value, name.value); close(); ElMessage.success('配置已保存');
     } else if (mode.value === 'create' && draft.value) {
-      access.create(cid.value, name.value, draft.value,environment.value); close(); ElMessage.success('接入系统已创建');
+      access.create(cid.value, name.value, draft.value); close(); ElMessage.success('接入系统已创建');
     }
   } catch (e) { error.value = (e as Error).message; }
 }
@@ -70,13 +73,14 @@ async function copySecret() {
 }
 </script>
 <template><div class="dh-page">
-  <header class="dh-header"><WorkspaceHeadingIcon :svg="icons.shield"/><h1>嵌入数字人</h1><span class="dh-muted dh-truncate">{{customer.name}}</span><div class="dh-spacer"></div>
+  <header class="dh-header"><WorkspaceHeadingIcon :svg="guide?icons.book:icons.shield"/><h1>{{guide?'接入说明':'嵌入数字人'}}</h1><span class="dh-muted dh-truncate">{{customer.name}}</span><div class="dh-spacer"></div>
     <button class="dh-btn" @click="router.push({name:'agent-work-humans'})">返回我的数字人</button></header>
-  <section class="dh-library"><header class="dh-library-head"><h2>接入系统 <small>{{rows.length}}</small></h2>
+  <EmbedGuide v-if="guide"/>
+  <section v-else class="dh-library"><header class="dh-library-head"><h2>接入系统 <small>{{rows.length}}</small></h2>
     <button class="dh-btn primary" @click="openCreate"><Icon :svg="icons.plus" :size="14"/>添加接入系统</button></header>
     <div v-if="!rows.length" class="dh-first dh-access-empty"><Icon :svg="icons.shield" :size="28"/><h3>尚无接入系统</h3><p>添加企业系统后，可凭密钥接入本企业的项目聊天和已发布功能。</p></div>
-    <div v-else class="dh-table-wrap"><table class="dh-table"><thead><tr><th>接入系统 / App ID</th><th>环境</th><th>状态</th><th>操作</th></tr></thead>
-      <tbody><tr v-for="s in rows" :key="s.id"><td><strong>{{s.name}}</strong><small>{{s.id}}</small></td><td>{{s.environment||'生产'}}</td>
+    <div v-else class="dh-table-wrap"><table class="dh-table"><thead><tr><th>接入系统 / App ID</th><th>状态</th><th>操作</th></tr></thead>
+      <tbody><tr v-for="s in rows" :key="s.id"><td><strong>{{s.name}}</strong><small>{{s.id}}</small><small v-if="s.environment==='测试'">仅限项目聊天联调</small></td>
         <td><span class="dh-status" :data-state="s.enabled?'已发布':''">{{s.enabled?'已启用':'已停用'}}</span></td>
         <td>
           <button class="dh-link" @click="open('edit',s)">配置</button>
@@ -87,7 +91,6 @@ async function copySecret() {
   <AppDialog v-if="mode==='create'||mode==='edit'||mode==='secret'" :model-value="true" :title="mode==='create'?'添加接入系统':mode==='edit'?'配置接入系统':'接入凭证'" @update:model-value="close">
     <form id="embed-system-form" class="dh-access-form" @submit.prevent="submit">
       <label v-if="mode!=='secret'"><span>系统名称 <span class="dh-muted">（必填）</span></span><input v-model="name" maxlength="50" placeholder="例如：运输管理 TMS" required/></label>
-      <label v-if="mode==='create'">接入环境<select v-model="environment"><option>生产</option><option>测试</option></select></label>
       <template v-if="mode==='create'||mode==='secret'">
         <label>App ID<input readonly :value="draft?.id || selected" spellcheck="false"/></label>
         <label>App Secret<input ref="secretField" readonly :value="revealed" autocomplete="off" spellcheck="false"/></label>

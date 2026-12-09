@@ -19,7 +19,7 @@ export function handleRouter(_routerList: any) {
         component: () => import('@/views/LoginAgent.vue'),
       },
       {
-        path: '/embed/project-chat/:cid/:id',
+        path: '/embed/project-chat/:cid/:id?',
         name: 'project-chat-embed',
         component: () => import('@/views/DigitalHumans/EmbedView.vue'),
       },

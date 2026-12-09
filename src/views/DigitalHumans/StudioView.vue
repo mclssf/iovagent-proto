@@ -4,7 +4,8 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Icon } from '@packages/icon';
 import AppDialog from '@/components/AppDialog.vue';
-import EmbedCodeDialog from './EmbedCodeDialog.vue';
+import PageIdentifier from './PageIdentifier.vue';
+import { chatPageId, rememberProjectChats } from '@/pinia/embedSystems';
 import WorkspaceHeadingIcon from '../AgentWork/component/workspaceHeadingIcon.vue';
 import { strokeIconPaths as icons } from '../AgentWork/strokeIconPaths';
 import { workspaceUser } from '../AgentWork/projectWorkspace';
@@ -12,11 +13,12 @@ import { useMyHumans } from './access';
 import { interpret, versionLabel, online, userStatus, hasPreview, inReview, now, templates, timeLabel, type Design, type DigitalHuman } from './model';
 import { palettes, readHostTheme } from './branding';
 import Experience from './Experience.vue';
+import DeployedPage from './DeployedPage.vue';
 import HumanWidget from './HumanWidget.vue';
 import CreateWorkspace from './CreateWorkspace.vue';
 import bot from '@/assets/imgs/digital-dispatcher.webp';
 import './studio.css';
-const {work,store,customer,pages:library,chat}=useMyHumans(),route=useRoute(),router=useRouter();
+const {work,store,customer,pages:library,chatProjects}=useMyHumans(),route=useRoute(),router=useRouter();
 const item=computed(()=>{
   const r=library.value.find(r=>r.id===route.query.edit);
   return r?.working && r.stage==='待提交'?{...r,draft:r.working}:r;
@@ -25,7 +27,8 @@ const creating=computed(()=>route.query.create==='1'&&!route.query.edit);
 const prompt=ref(''),focus=ref(''),starting=ref(false),companion=ref(true),generatingId=ref('');
 const generating=computed(()=>!!item.value&&generatingId.value===item.value.id);
 const chatPreview=ref(false);
-watch([()=>work.currentProjectId,()=>route.fullPath],()=>{chatPreview.value=false;embedDialogId.value='';});
+watch([()=>customer.value.cid,()=>route.fullPath],()=>{chatPreview.value=false;});
+watch([chatProjects,()=>customer.value.cid],([projects,cid])=>rememberProjectChats(cid,projects),{immediate:true});
 let generationTimer:ReturnType<typeof setTimeout>|undefined;
 function showGeneration(id:string){
   clearTimeout(generationTimer);generatingId.value=id;
@@ -33,8 +36,7 @@ function showGeneration(id:string){
 }
 onBeforeUnmount(()=>clearTimeout(generationTimer));
 const promptField=ref<HTMLTextAreaElement>();
-const busy=ref(false),embedDialogId=ref(''),log=ref<HTMLElement>();
-const copyTarget=computed(()=>store.list.find(r=>r.cid===customer.value.cid&&r.id===embedDialogId.value&&r.published&&!r.offlineAt));
+const busy=ref(false),log=ref<HTMLElement>();
 const editable=computed(()=>item.value?.stage==='待提交');
 const draftPreview=computed(()=>editable.value && !!item.value?.draft.boards.length);
 const previewEdition=computed(()=>item.value && (hasPreview(item.value)||item.value.stage==='已退回'?item.value.candidate:online(item.value)));
@@ -118,19 +120,21 @@ async function takeOffline(r:DigitalHuman){
     <template v-if="item"><span class="dh-crumb">/</span><strong class="dh-truncate">{{item.draft.name}}</strong></template>
     <template v-else-if="creating"><span class="dh-crumb">/</span><strong>创建数字人功能</strong></template>
     <div class="dh-spacer"></div>
-    <button v-if="!item&&!creating" class="dh-btn" @click="router.push({name:'agent-work-embed-management'})"><Icon :svg="icons.settings" :size="15"/>嵌入数字人</button>
-    <button v-if="item&&online(item)" class="dh-btn primary" @click="embedDialogId=item.id"><Icon :svg="icons.fileCode" :size="15"/>嵌入数字人</button>
+    <template v-if="!item&&!creating">
+      <button class="dh-btn" @click="router.push({name:'agent-work-embed-management',query:{guide:'1'}})"><Icon :svg="icons.book" :size="15"/>接入说明</button>
+      <button class="dh-btn" @click="router.push({name:'agent-work-embed-management'})"><Icon :svg="icons.settings" :size="15"/>嵌入数字人</button>
+    </template>
     <button v-if="item||creating" class="dh-btn" @click="router.push({name:'agent-work-humans'})">返回列表</button>
   </header>
   <CreateWorkspace v-if="creating" :projects="work.projects" :current="work.currentProjectId" :pending="starting" @generate="create"/>
   <div v-else-if="!item" class="dh-library">
     <section class="dh-library-chat" aria-labelledby="dh-chat-title">
-      <header class="dh-library-head"><h2 id="dh-chat-title">项目聊天</h2><span v-if="chat" class="dh-status">项目内置</span></header>
-      <template v-if="chat">
-        <div class="dh-chat-identity"><img :src="bot" alt=""/><div><strong>{{chat.name}}</strong><p class="dh-muted">{{chat.projectName}}</p></div></div>
+      <header class="dh-library-head"><h2 id="dh-chat-title">项目聊天</h2></header>
+      <template v-if="chatProjects.length">
+        <div class="dh-chat-identity"><img :src="bot" alt=""/><strong>项目对话数字人</strong></div>
         <div class="dh-chat-actions">
+          <PageIdentifier :id="chatPageId(customer.cid)" button-only/>
           <button class="dh-btn" :aria-pressed="chatPreview" @click="chatPreview=!chatPreview"><Icon :svg="icons.eye" :size="14"/>{{chatPreview?'结束预览':'预览'}}</button>
-          <button class="dh-btn" @click="embedDialogId='project-chat'"><Icon :svg="icons.fileCode" :size="14"/>复制 iframe 嵌入代码</button>
         </div>
       </template>
       <p v-else class="dh-empty">当前没有可用项目</p>
@@ -139,8 +143,8 @@ async function takeOffline(r:DigitalHuman){
       <header class="dh-library-head"><h2 id="dh-pages-title">我的数字人功能 <small>{{library.length}}</small></h2>
         <button class="dh-btn primary" @click="openCreate()"><Icon :svg="icons.plus" :size="14"/>创建数字人功能</button>
       </header>
-      <div v-if="library.length" class="dh-table-wrap"><table class="dh-table"><thead><tr><th>名称</th><th>系统接入</th><th>项目</th><th>状态</th><th>当前版本号</th><th>更新时间</th><th>操作</th></tr></thead><tbody>
-        <tr v-for="r in library" :key="r.id"><td><strong>{{r.draft.name}}</strong></td><td><button v-if="online(r)" class="dh-btn" @click="embedDialogId=r.id"><Icon :svg="icons.fileCode" :size="15"/>嵌入数字人</button><span v-else>—</span></td><td>{{r.draft.projectName}}</td><td><span class="dh-status" :data-state="userStatus(r)">{{userStatus(r)}}</span></td><td>{{versionLabel(r.published?.version)}}</td><td>{{timeLabel(r.updated)}}</td><td>
+      <div v-if="library.length" class="dh-table-wrap"><table class="dh-table"><thead><tr><th>名称</th><th>页面 ID</th><th>项目</th><th>最新状态</th><th>已发布版本</th><th>更新时间</th><th>操作</th></tr></thead><tbody>
+        <tr v-for="r in library" :key="r.id"><td><strong>{{r.draft.name}}</strong></td><td><PageIdentifier :id="r.id"/></td><td>{{r.draft.projectName}}</td><td><span class="dh-status" :data-state="userStatus(r)">{{userStatus(r)}}</span></td><td>{{versionLabel(r.published?.version)}}</td><td>{{timeLabel(r.updated)}}</td><td>
           <button class="dh-link" @click="open(r.id)">{{r.stage==='待提交'?'编辑':r.stage==='已退回'?'查看意见':'预览'}}</button>
           <button v-if="online(r)" class="dh-link" @click="takeOffline(r)">下线</button>
         </td></tr>
@@ -152,7 +156,7 @@ async function takeOffline(r:DigitalHuman){
         <button class="dh-btn primary" @click="openCreate()">创建第一个数字人功能</button>
       </section>
     </section>
-    <HumanWidget v-if="chatPreview && chat" :key="chat.projectId" :design="chat"/>
+    <HumanWidget v-if="chatPreview && chatProjects.length" :key="customer.cid" :projects="chatProjects"/>
   </div>
   <template v-else>
     <div class="dh-work-tools">
@@ -185,6 +189,7 @@ async function takeOffline(r:DigitalHuman){
       </div>
       <section class="dh-canvas" :aria-label="editable?'草稿预览':previewEdition?'页面预览':'页面方案'">
         <Experience v-if="draftPreview" :key="item.id" v-model:selected-board="focus" :design="item.draft"/>
+        <DeployedPage v-else-if="previewEdition?.deploymentUrl && previewEdition===online(item)" :key="previewEdition.at" :edition="previewEdition"/>
         <Experience v-else-if="previewEdition" :key="previewEdition.at" :design="previewEdition.design" :notice="hasPreview(item)?'送审版本预览，仅供项目验收。':undefined"/>
         <div v-else class="dh-plan">
           <h2>{{item.draft.name}}</h2>
@@ -198,6 +203,5 @@ async function takeOffline(r:DigitalHuman){
   <AppDialog v-if="submitting && item" :model-value="true" title="提交审核" @update:model-value="submitting=false">
     <div class="dh-access-form"><p>{{item.draft.name}} · {{item.draft.projectName}}</p><label>本次提交内容<textarea v-model.trim="summary" maxlength="240" rows="3"/></label><p class="dh-muted">提交后可在所属项目内预览此版本，现有正式版不受影响。</p></div>
     <template #footer><div class="dh-dialog-actions"><button class="dh-btn" @click="submitting=false">取消</button><button class="dh-btn primary" :disabled="!summary" @click="confirmSubmit">确认提交</button></div></template></AppDialog>
-  <EmbedCodeDialog v-if="embedDialogId" :resource="embedDialogId" :project-id="copyTarget?.draft.projectId||work.currentProjectId" @close="embedDialogId=''"/>
 </div>
 </template>

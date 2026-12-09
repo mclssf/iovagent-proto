@@ -7,15 +7,24 @@ export interface Design {
   sourceUrl: string; radius?:number; compact?:boolean; boards: Board[]; skills: {id:string;name:string}[];
   total: number; risk: number; asOf: string;
 }
-export interface Edition { version: number; at: string; design: Design; reviewedBy?:string; reviewedAt?:string; note?:string; deploymentNote?:string }
-export type Stage = '待提交'|'已提交'|'待部署'|'部署失败'|'待发布'|'已发布'|'已退回'|'已下线';
+export interface Edition { version: number; at: string; design: Design; reviewedBy?:string; reviewedAt?:string; note?:string; deploymentNote?:string; deploymentUrl?:string }
+export type Stage = '待提交'|'已提交'|'待发布'|'已发布'|'已退回'|'已下线';
 export interface ReleaseEvent { at:string; actor:string; action:string; version:number; note:string }
 export interface DigitalHuman {
   id:string; owner:string; cid:string; stage:Stage; draft:Design; working?:Design; messages:Message[];
   candidate?:Edition; published?:Edition; offlineAt?:string; offlineBy?:string; reviewer?:string; feedback?:string; updated:string;
   releases?:Edition[]; submissions?:Edition[]; events?:ReleaseEvent[]; lastVersion?:number;
 }
-export const inReview=(stage:Stage)=>['已提交','待部署','部署失败','待发布'].includes(stage);
+export const inReview=(stage:Stage)=>stage==='已提交'||stage==='待发布';
+export function deploymentAddress(value:string) {
+  const input=value.trim();
+  if(!/^https?:\/\//i.test(input)||/[\s\\]/.test(input))return '';
+  try {
+    const url=new URL(input);
+    if(url.username||url.password)return '';
+    return url.href;
+  }catch{return '';}
+}
 export const hasPreview=(r:DigitalHuman)=>!!r.candidate && inReview(r.stage) &&
   (!r.offlineAt || r.candidate.at>r.offlineAt);
 // Editions keep their original integer identity for historical records and rollback.

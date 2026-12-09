@@ -33,8 +33,13 @@
 .dh-library-head {display:flex;flex:none;align-items:center;justify-content:space-between;gap:8px;min-height:48px;padding:8px 16px;border-bottom:1px solid #e1e5e1}
 .dh-library-head small {font-size:12px;font-weight:500;color:#61706d}
 .dh-chat-identity,.dh-chat-actions {display:flex;align-items:center;gap:8px;margin:10px 16px}
-.dh-chat-identity img {width:40px;height:40px;flex:none;object-fit:contain}.dh-chat-identity div {min-width:0;overflow-wrap:anywhere}
+.dh-chat-identity img {width:40px;height:40px;flex:none;object-fit:contain}
 .dh-chat-actions {flex-wrap:wrap}.dh-library-pages>.dh-first {flex:1 0 auto}
+@media(max-width:370px){
+  .dh-chat-identity,.dh-chat-actions {margin-inline:8px;gap:4px}
+  .dh-chat-identity img {width:32px;height:32px}
+  .dh-chat-actions .dh-btn {padding-inline:6px}
+}
 .dh-plan {height:100%;overflow:auto;background:white;padding:24px}
 .dh-plan dl {margin-top:18px}.dh-plan dt {padding-top:12px;border-top:1px solid #e1e5e1;font-weight:600}.dh-plan dd {margin:4px 0 12px;color:#52615a}
 .dh-widget .dh-widget-compose>div:last-child {justify-content:flex-end}

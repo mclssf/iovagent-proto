@@ -1,6 +1,6 @@
 import { computed, onScopeDispose, ref } from 'vue';
 import { defineStore } from 'pinia';
-import { copy, inReview, now, uid, type Design, type DigitalHuman, type Edition } from '@/views/DigitalHumans/model';
+import { copy, deploymentAddress, inReview, now, uid, type Design, type DigitalHuman, type Edition } from '@/views/DigitalHumans/model';
 import { agentWorkData } from './agentWork';
 import { useAgentOpsStore } from './agentOps';
 import { currentWechatEnterpriseId } from './dataEmployeeSkills';
@@ -22,6 +22,7 @@ export const useDigitalHumans=defineStore('digitalHumans',()=>{
         // Normalize legacy stages on read, without submitting or modifying stored editions.
         if(String(r.stage)==='草稿')r.stage='待提交';
         if(String(r.stage)==='待审核')r.stage='已提交';
+        if(['待部署','部署失败'].includes(r.stage))r.stage='待发布';
         if(r.stage==='已下线' && r.offlineAt) {
           r.stage='待提交';r.draft=copy(r.published?.design||r.draft);r.working=copy(r.draft);
         }
@@ -106,20 +107,17 @@ export const useDigitalHumans=defineStore('digitalHumans',()=>{
     const r=current(id);if(r.stage!=='已提交'||r.candidate?.at!==candidateAt)throw Error('审核版本已变化，请重新查看。');
     if(!approved&&!note.trim())throw Error('请填写退回原因。');
     r.candidate.reviewedBy=reviewer;r.candidate.reviewedAt=now();
-    r.stage=approved?'待部署':'已退回';r.reviewer=reviewer;r.feedback=note.trim();
+    r.stage=approved?'待发布':'已退回';r.reviewer=reviewer;r.feedback=note.trim();
     record(r,reviewer,approved?'审核通过':'退回修改',r.candidate.version,note.trim());return write(r);
-  }
-  function deployment(id:string,at:string,operator:string,success:boolean,note:string){
-    const r=current(id);if(!r.candidate||r.candidate.at!==at||!['待部署','部署失败'].includes(r.stage))throw Error('部署状态已变化。');
-    if(!note.trim())throw Error('请记录部署单号或失败原因。');
-    r.stage=success?'待发布':'部署失败';r.candidate.deploymentNote=note.trim();
-    record(r,operator,success?'部署成功':'部署失败',r.candidate.version,note.trim());return write(r);
   }
   function activate(r:DigitalHuman,e:Edition){
     r.published=copy(e);delete r.offlineAt;delete r.offlineBy;
   }
-  function publish(id:string,at:string,operator:string){
-    const r=current(id);if(!r.candidate||r.candidate.at!==at||r.stage!=='待发布')throw Error('只有已确认部署成功的版本才能发布。');
+  function publish(id:string,at:string,operator:string,url:string){
+    const r=current(id);if(!r.candidate||r.candidate.at!==at||r.stage!=='待发布')throw Error('请先审核通过当前版本。');
+    const address=deploymentAddress(url);
+    if(!address)throw Error('请输入完整的 HTTP 或 HTTPS 部署地址，不包含账号或密码。');
+    r.candidate.deploymentUrl=address;
     activate(r,r.candidate);(r.releases??=[]).push(copy(r.candidate));
     r.stage='已发布';record(r,operator,'正式发布',r.candidate.version);return write(r);
   }
@@ -128,5 +126,5 @@ export const useDigitalHumans=defineStore('digitalHumans',()=>{
     if(!target||!r.published||r.offlineAt||target.version===r.published.version||r.updated!==updated)throw Error('当前不能回滚到此版本。');
     activate(r,target);record(r,operator,'回滚',version);return write(r);
   }
-  return {records,removed,list,create,edit,saveDraft,revise,submit,review,deployment,publish,rollback,takeOffline,unpublish};
+  return {records,removed,list,create,edit,saveDraft,revise,submit,review,publish,rollback,takeOffline,unpublish};
 });
