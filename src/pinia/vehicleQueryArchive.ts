@@ -41,6 +41,22 @@ export const useVehicleQueryArchive=defineStore('vehicleQueryArchive',()=>{
    return numbers.value[id];
  }
  function add(record:Omit<VehicleQueryRecord,'id'|'created'>){const value={...record,id:crypto.randomUUID(),created:Date.now()};numberFor(value.id,value.projectId);records.value.unshift(value);return records.value[0]!;}
+ function splitRecord(record:VehicleQueryRecord){
+   if(record.type==='车辆定位查询'||record.targets.length<=1)return [record];
+   const targets=[...record.targets];
+   const values=targets.map((target,index)=>{
+     const id=index===0?record.id:record.id+':vehicle:'+index;
+     numberFor(id,record.projectId);
+     target.vehicle.taskId=id;
+     return {...record,id,targets:[target]};
+   });
+   records.value=records.value.filter(r=>!r.id.startsWith(record.id+':vehicle:'));
+   const index=records.value.findIndex(r=>r.id===record.id);
+   if(index>=0)records.value.splice(index,1,...values);
+   return values.map(value=>records.value.find(r=>r.id===value.id)!);
+ }
+ function addBatch(record:Omit<VehicleQueryRecord,'id'|'created'>){return splitRecord(add(record));}
+ records.value.slice().forEach(splitRecord);
  function syncTask(task:DailyTask,run:TaskRun=task.runs[0]){
    if(!run||task.historyTaskId||!isTrajectoryTask(task)||!['complete','partial','failed','stopped'].includes(run.status))return;
    const historical=isHistoricalAnalysisTask(task,run);
@@ -51,7 +67,8 @@ export const useVehicleQueryArchive=defineStore('vehicleQueryArchive',()=>{
    const value:VehicleQueryRecord={id:task.id,created:task.createdAt,completedAt,projectId:task.projectId,taskType:'长任务',type:historical?'历史质量分析':'车辆轨迹查询',source:task.projectContext?.name||'做任务',taskName:task.name,runId:run.id,summary:run.result,status:run.status==='failed'?'failed':'completed',targets:taskTrajectoryVehicles(task,run).map(vehicle=>({vehicle}))};
    numberFor(task.id,task.projectId);
    if(previous)Object.assign(previous,value);else records.value.unshift(value);
-   return value;
+   splitRecord(value);
+   return records.value.find(r=>r.id===task.id);
  }
- return {records,numbers,numberFor,add,prune,syncTask};
+ return {records,numbers,numberFor,add,addBatch,prune,syncTask};
 });

@@ -1,3 +1,4 @@
+import { historyQueryDateError } from '@/views/AgentWork/historyQueryWindow';
 import { queryCompanyVehicle } from '@/api/companyVehicle';
 import { queryExpired } from '@/views/AgentWork/queryRetention';
 import { useVehicleQueryArchive } from './vehicleQueryArchive';
@@ -9,7 +10,7 @@ import { agentWorkData } from './agentWork';
 import type { Project } from '@/views/AgentWork/interface';
 import { historyProjectName, historySkillId, type HistoryInput, type HistoryIssue, type HistoryTask, type HistoryVehicle, type HistoryPoint } from '@/views/AgentWork/historyTypes';
 
-export function parseHistoryRows(rows: Record<string, unknown>[], source: string) {
+export function parseHistoryRows(rows: Record<string, unknown>[], source: string, historical=true) {
   const records: HistoryInput[] = [], issues: HistoryIssue[] = [];
   const field = (row: Record<string, unknown>, names: string[]) => String(Object.entries(row).find(([k]) => names.includes(k.replace(/\s/g, '')))?.[1] ?? '').trim();
   const date = (value: string) => {
@@ -26,7 +27,7 @@ export function parseHistoryRows(rows: Record<string, unknown>[], source: string
     const plate = field(row, ['车牌号','车牌','车辆信息','车辆牌照','车辆号码']).toUpperCase();
     const start = date(field(row, ['开始时间','起始时间','运输开始时间','轨迹开始时间']));
     const end = date(field(row, ['结束时间','截止时间','运输结束时间','轨迹结束时间']));
-    const reason = !/^[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-Z][A-Z0-9]{5,6}$/.test(plate) ? '车牌号无效' : !start || !end ? '开始时间或结束时间无效' : Date.parse(end) <= Date.parse(start) ? '结束时间须晚于开始时间' : Date.parse(end) > Date.now() ? '结束时间不能晚于当前时间' : '';
+    const reason = !/^[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-Z][A-Z0-9]{5,6}$/.test(plate) ? '车牌号无效' : !start || !end ? '开始时间或结束时间无效' : Date.parse(end) <= Date.parse(start) ? '结束时间须晚于开始时间' : Date.parse(end) > Date.now() ? '结束时间不能晚于当前时间' : historical ? historyQueryDateError(start,end) : '';
     const plateColor = field(row, ['车牌颜色','号牌颜色']);
     if (reason) issues.push({ source, row: index + 2, reason, plate });
     else records.push({ plate, plateColor, start, end, source, row: index + 2 });
@@ -68,6 +69,41 @@ export const useHistoryQuality = defineStore('historyQuality', () => {
   watch(()=>work.currentProjectId,()=>{pending.value=null;});
   const storageKey='iovagent-history-quality-v1:v21:'+encodeURIComponent(localStorage.getItem('iovagent_login_user')||'local');
   try { const saved=JSON.parse(localStorage.getItem(storageKey)||'null'); if (saved && Array.isArray(saved.projects)&&Array.isArray(saved.vehicles)&&Array.isArray(saved.tasks)) { projects.value=saved.projects;vehicles.value=saved.vehicles;tasks.value=saved.tasks; } } catch { /* Keep usable empty state if local storage is damaged. */ }
+  // Split saved batches locally without reissuing vehicle requests.
+  tasks.value=tasks.value.flatMap(task=>{
+    if(task.vehicleIds.length<=1)return [task];
+    return task.vehicleIds.map((vehicleId,index)=>{
+      const id=index===0?task.id:task.id+':vehicle:'+index;
+      const vehicle=vehicles.value.find(v=>v.id===vehicleId);
+      if(vehicle)vehicle.taskId=id;
+      useVehicleQueryArchive().numberFor(id,task.projectId);
+      return {...task,id,name:`历史业务质量分析（${vehicle?.plate||'车辆'}）`,vehicleIds:[vehicleId],runs:task.runs.map(r=>({...r,processed:Math.min(1,r.processed)}))};
+    });
+  });
+  // One explicitly requested success example per local user; never calls a vehicle API.
+  const exampleKey=storageKey+':success-example-20261211';
+  if(work.currentProjectId&&!localStorage.getItem(exampleKey)){
+    const taskId='history-success-example-20261211',vehicleId=taskId+':vehicle';
+    if(!tasks.value.some(t=>t.id===taskId)){
+      const now=Date.now();
+      const input:HistoryInput={plate:'晋C00557D',plateColor:'黄色',start:'2025-12-10 23:00:00',end:'2025-12-11 02:00:00',source:'历史业务质量分析成功案例.xlsx',row:2};
+      const points=createHistoryPoints(input).map(p=>({...p,stop:p.stop?5:0,offline:0}));
+      vehicles.value.push({...input,id:vehicleId,projectId:work.currentProjectId,taskId,points,mileage:62.4,error:''});
+      tasks.value.unshift({id:taskId,example:true,projectId:work.currentProjectId,name:'历史业务质量分析成功案例 · 晋C00557D',created:now-120000,vehicleIds:[vehicleId],runs:[{id:taskId+':run',started:now-120000,finished:now-1000,status:'completed',processed:1,phase:6}]});
+      useVehicleQueryArchive().numberFor(taskId,work.currentProjectId);
+    }
+    localStorage.setItem(exampleKey,'1');
+    localStorage.setItem(storageKey,JSON.stringify({projects:projects.value,vehicles:vehicles.value,tasks:tasks.value}));
+  }
+  const exampleDateKey=exampleKey+':december-2025';
+  if(!localStorage.getItem(exampleDateKey)){
+    const example=tasks.value.find(t=>t.id==='history-success-example-20261211');
+    for(const vehicle of vehicles.value.filter(v=>example?.vehicleIds.includes(v.id))){
+      vehicle.start='2025-12-10 23:00:00';vehicle.end='2025-12-11 02:00:00';
+      vehicle.points=createHistoryPoints(vehicle).map(p=>({...p,stop:p.stop?5:0,offline:0}));
+    }
+    if(example){localStorage.setItem(exampleDateKey,'1');localStorage.setItem(storageKey,JSON.stringify({projects:projects.value,vehicles:vehicles.value,tasks:tasks.value}));}
+  }
   function restoreProjects() {}
   function sync() {}
   watch([projects,vehicles,tasks],()=>{ sync(); try {localStorage.setItem(storageKey,JSON.stringify({projects:projects.value,vehicles:vehicles.value,tasks:tasks.value}));} catch { /* Existing session remains available. */ } },{deep:true});
@@ -81,6 +117,8 @@ export const useHistoryQuality = defineStore('historyQuality', () => {
   function importRecords(mode:'create'|'merge', projectId='') {
     if(pending.value?.projectId&&pending.value.projectId!==work.currentProjectId)throw new Error('项目已切换，请在当前项目重新上传车辆列表');
     if(!pending.value?.records.length) throw new Error('没有可导入的车辆记录');
+    const invalid=pending.value.records.map(v=>historyQueryDateError(v.start,v.end)).find(Boolean);
+    if(invalid)throw new Error(invalid);
     const ownerId = work.workspaceMode === 'project' ? work.currentProjectId : '';
     const project = { id: ownerId };
     const key=(v:HistoryInput)=>`${v.plate}|${Date.parse(v.start)}|${Date.parse(v.end)}`;
@@ -88,14 +126,21 @@ export const useHistoryQuality = defineStore('historyQuality', () => {
     const accepted:HistoryInput[]=[];let duplicates=0;
     for(const record of pending.value.records) { if(existing.has(key(record))) {duplicates++;continue;} existing.add(key(record));accepted.push(record); }
     if(!accepted.length) throw new Error('车辆及查询时间均已存在，没有新增记录');
-    const taskId=crypto.randomUUID();
-    const added=accepted.map(v=>({...v,id:crypto.randomUUID(),projectId:project!.id,taskId,points:[],error:''}));
-    vehicles.value.push(...added);
-    const task:HistoryTask={id:taskId,projectId:project.id,name:`历史业务质量分析（${added.length}辆）`,created:Date.now(),vehicleIds:added.map(v=>v.id),runs:[],rejectedVehicles:pending.value.issues.filter(issue=>issue.row>0).map(issue=>({...issue}))};
-    useVehicleQueryArchive().numberFor(task.id,task.projectId);
-    tasks.value.unshift(task);run(task);sync();
+    const created=accepted.map(v=>{
+      const taskId=crypto.randomUUID();
+      const vehicle:HistoryVehicle={...v,id:crypto.randomUUID(),projectId:project.id,taskId,points:[],error:''};
+      vehicles.value.push(vehicle);
+      const task:HistoryTask={id:taskId,projectId:project.id,name:`历史业务质量分析（${v.plate}）`,created:Date.now(),vehicleIds:[vehicle.id],runs:[],rejectedVehicles:[]};
+      useVehicleQueryArchive().numberFor(task.id,task.projectId);
+      tasks.value.unshift(task);
+      const saved=tasks.value.find(t=>t.id===task.id)!;
+      run(saved);
+      return saved;
+    });
+    const task=created[0]!;
+    sync();
     pending.value=null;
-    return {task,duplicates};
+    return {task,tasks:created,duplicates};
   }
   const activeRequests=new Set<string>();
   function run(task:HistoryTask,onlyUnresolved=false) {
@@ -108,6 +153,8 @@ export const useHistoryQuality = defineStore('historyQuality', () => {
         if(execution.status!=='running')break;
         const vehicle=vehicles.value.find(v=>v.id===id);if(!vehicle)continue;
         if(onlyUnresolved&&vehicle.points.length){success++;execution.processed++;continue;}
+        const dateError=historyQueryDateError(vehicle.start,vehicle.end);
+        if(dateError){vehicle.error=dateError;execution.processed++;continue;}
         if(!vehicle.plateColor?.trim()&&!task.plateColor?.trim()){vehicle.error='缺少车牌颜色，未提交';execution.processed++;continue;}
         execution.phase=4;
         try{

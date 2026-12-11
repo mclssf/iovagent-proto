@@ -22,8 +22,8 @@ export function historyDailyTask(task: HistoryTask, vehicles: HistoryVehicle[]):
   const stepsFor = (run?: HistoryRun) => [
     {title:'读取车辆查询条件',text:'识别附件中的车牌、车牌颜色和查询起止时间，保留来源行号。'},
     {title:'校验车辆与时间',text:'检查必填参数，按接口支持的72小时时窗查询。'},
-    {title:'查询公司车辆轨迹服务',text:'使用服务端签名调用公司OpenAPI，不自动重试收费查询。'},
-    {title:'归档查询结果',text:run?.status==='running'?'正在获取车辆轨迹。':'保留接口返回的有效点、实际上报时间及查询失败原因。'},
+    {title:task.example?'整理车辆轨迹':'查询公司车辆轨迹服务',text:task.example?'按车辆和查询时间整理已保存的轨迹点，检查顺序与完整性。':'使用服务端签名调用公司OpenAPI，不自动重试收费查询。'},
+    {title:'归档查询结果',text:run?.status==='running'?'正在获取车辆轨迹。':task.example?'已保存轨迹点，支持在线查看和回放。':'保留接口返回的有效点、实际上报时间及查询失败原因。'},
   ];
   const runs: TaskRun[] = task.runs.map(run => {
     const submission = run.submission;

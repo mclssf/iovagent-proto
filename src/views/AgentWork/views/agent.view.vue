@@ -1173,7 +1173,7 @@ onBeforeUnmount(() => {
             :class="badgeToneClass('green')"
           >实时同步</span>
           <a
-            v-if="isExternalH5Panel && !store.externalH5Url.startsWith('/vehicle-query')"
+            v-if="isExternalH5Panel"
             :href="store.externalH5Url"
             target="_blank"
             rel="noreferrer"
