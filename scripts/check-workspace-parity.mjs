@@ -16,7 +16,9 @@ try {
     await page.setViewportSize({ width:1440,height:900 });
   }
   await now.goto(app + '/index/agent');
-  await now.getByLabel('切换项目').selectOption('P001');
+  await now.locator('.project-switcher .el-select__wrapper').click();
+  await now.getByRole('combobox',{name:'切换项目',exact:true}).fill('华东干线在途监控');
+  await now.getByRole('option',{name:'华东干线在途监控',exact:true}).click();
 
   async function visit(path, selector) {
     for (const [page, origin] of [[old,baseline],[now,app]]) {

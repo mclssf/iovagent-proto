@@ -1,7 +1,17 @@
 let loaderPromise: Promise<void> | null = null;
 let amapPromise: Promise<typeof AMap> | null = null;
+let coordinateQueue: Promise<unknown> = Promise.resolve();
 
 export type AMapCoordinate = [number, number];
+
+export function amapErrorMessage(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error || '');
+  if (/CUQPS|EXCEEDED.*LIMIT|10021/.test(message)) return '地图服务请求频率超限，请稍后重试';
+  if (/INVALID_USER_KEY|USERKEY_PLAT_NOMATCH|INVALID_USER_SCODE|INVALID_USER_DOMAIN|INVALID_SECURITY_CODE/.test(message)) return '地图认证失败，请检查Key类型、安全配置及域名白名单';
+  if (/webgl|context.*lost|gpu/i.test(message)) return '浏览器地图渲染失败，请重新加载页面';
+  if (/^(地图坐标转换|地图连接超时|地图底图加载超时|高德地图加载器|缺少 VITE_AMAP_KEY)/.test(message)) return message;
+  return '地图服务连接失败，请检查网络后重试';
+}
 
 interface DrivingResult {
   routes?: Array<{
@@ -49,7 +59,11 @@ function loadLoaderScript() {
     document.head.append(script);
   });
 
-  return loaderPromise;
+  return loaderPromise.catch((error: unknown) => {
+    loaderPromise = null;
+    document.querySelector('script[data-iov-amap-loader]')?.remove();
+    throw error;
+  });
 }
 
 export async function loadAMap(plugins: string[] = []) {
@@ -62,7 +76,10 @@ export async function loadAMap(plugins: string[] = []) {
   if (!window.AMapLoader) throw new Error('高德地图加载器未初始化');
 
   if (!amapPromise) {
-    amapPromise = window.AMapLoader.load({ key, version: '2.0', plugins });
+    amapPromise = window.AMapLoader.load({ key, version: '2.0', plugins }).catch((error: unknown) => {
+      amapPromise = null;
+      throw error;
+    });
   } else if (plugins.length > 0) {
     const amap = await amapPromise;
     await new Promise<void>((resolve) => amap.plugin(plugins, resolve));
@@ -73,15 +90,28 @@ export async function loadAMap(plugins: string[] = []) {
 
 export async function convertGpsCoordinates(amap: typeof AMap, coordinates: AMapCoordinate[]) {
   if (coordinates.length === 0) return [];
-  return new Promise<AMapCoordinate[]>((resolve) => {
-    amap.convertFrom(coordinates, 'gps', (status: string, result: { info?: string; locations?: AMap.LngLat[] }) => {
-      if (status === 'complete' && result.info === 'ok' && result.locations?.length === coordinates.length) {
-        resolve(result.locations.map((location) => location.toArray()));
-        return;
-      }
-      resolve(coordinates);
+  const converted: AMapCoordinate[] = [];
+  // AMap JS API allows at most 40 coordinate pairs per conversion.
+  for (let offset = 0; offset < coordinates.length; offset += 40) {
+    const batch = coordinates.slice(offset, offset + 40);
+    const request = coordinateQueue.catch(() => undefined).then(async () => {
+      // Keep shared Key requests below the coordinate API's QPS limit.
+      await new Promise<void>(resolve => setTimeout(resolve, 1100));
+      return new Promise<AMapCoordinate[]>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('地图坐标转换超时，请重试')), 15000);
+      amap.convertFrom(batch, 'gps', (status: string, result: { info?: string; locations?: AMap.LngLat[] }) => {
+        clearTimeout(timer);
+        if (status === 'complete' && result.info === 'ok' && result.locations?.length === batch.length) {
+          resolve(result.locations.map((location) => location.toArray()));
+        } else reject(new Error('地图坐标转换失败，请重试' + (typeof result.info === 'string' && /^[A-Z_0-9]+$/.test(result.info) ? `（${result.info}）` : '')));
+      });
+      });
     });
-  });
+    coordinateQueue = request;
+    const values = await request;
+    converted.push(...values);
+  }
+  return converted;
 }
 
 export async function searchDrivingRoute(

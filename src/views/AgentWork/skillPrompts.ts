@@ -1,4 +1,5 @@
 const prompts:Record<string,string>={
+  'history-business-quality':'请使用历史业务质量分析专家，查询上传车辆列表在指定时间内的历史轨迹。请上传包含车牌号、车牌颜色、开始时间和结束时间的车辆列表。',
   'vehicle-location-query':'请查询车辆【车牌号】的当前位置、行驶方向和最后定位时间。',
   'vehicle-trace-query':'请查询车辆【车牌号】从【开始时间】到【结束时间】的行驶轨迹。',
   'route-risk-expert':'帮我处理一下今天的在途预警，挑出真有风险的运单并说明依据。',

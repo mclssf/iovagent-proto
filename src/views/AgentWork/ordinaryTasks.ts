@@ -1,3 +1,4 @@
+import {isHistoricalAnalysisTask} from './taskTrajectory';
 import { read, utils, write } from 'xlsx';
 import { strToU8, zipSync } from 'fflate';
 import type { DailyTask, TaskAgentDecision, TaskAttachment, TaskResultFile, TaskRun } from './dailyTasks';
@@ -136,7 +137,7 @@ export function makeOrdinaryRun(task: DailyTask): TaskRun {
   const files = task.attachments ?? [];
   const rows = taskRecords(task).length;
   const tool = resolveAsyncTool(task.prompt, now);
-  const archive = Boolean(task.agentDecision?.historicalIndexes.length || !files.length && tool);
+  const archive = Boolean(isHistoricalAnalysisTask(task) || !files.length && tool);
   const skill = resolveOrdinarySkill(task.prompt, files.some(isTaskExcel), archive);
   const standardSkill = archive && task.agentDecision && task.agentDecision.historicalIndexes.length < rows ? resolveOrdinarySkill(task.prompt, files.some(isTaskExcel)) : null;
   const skills = [skill, standardSkill].filter((item): item is NonNullable<typeof skill> => Boolean(item));
@@ -149,7 +150,7 @@ export function makeOrdinaryRun(task: DailyTask): TaskRun {
     steps: task.scenario === 'waybill-evidence' ? waybillEvidenceSteps(rows, task.enterpriseName ?? '当前企业') : [
       { title: '解析任务', text: `已保存原始需求${files.length ? `及附件 ${files.map(file => file.name).join('、')}` : ''}，识别一次性任务目标。` },
       { title: '校验执行输入', text: `${rows ? `读取已保存的 ${rows} 条记录，保留原始行号并校验所需字段。` : '校验提示词中的查询对象和输出要求。'}${task.agentDecision ? `沿用工作台 Agent 的处理方案：${task.agentDecision.historicalIndexes.length ? `${task.agentDecision.historicalIndexes.length} 条超过 180 天的运单调用历史业务质量分析接口，其他记录使用常规能力。` : '超过 100 条运单，按普通批量任务处理，不调用历史业务质量分析接口。'}` : ''}` },
-      { title: skill ? '加载执行能力' : '规划提示词执行', text: skill ? `${skill.name} v${skill.version}：${skill.description}${archive ? '按已确定的处理方案调用历史业务质量分析接口（演示）。' : ''}${tool && !files.length ? `查询日期 ${tool.date}。` : ''}` : '依据原始需求整理可用信息，生成一次性的处理结果。', tool: archive ? '历史业务质量分析接口' : skill?.name },
+      { title: skill ? '加载执行能力' : '规划提示词执行', text: skill ? `${skill.name} v${skill.version}：${skill.description}${archive ? '按已确定的车辆和时间条件执行历史业务质量分析。' : ''}${tool && !files.length ? `查询日期 ${tool.date}。` : ''}` : '依据原始需求整理可用信息，生成一次性的处理结果。', tool: archive ? '历史业务质量分析接口' : skill?.name },
       { title: rows ? '批量处理' : '执行处理', text: rows ? `按每批 ${ordinaryTaskLimits.batchSize} 条处理，记录成功和失败，单条失败不影响后续记录。${standardSkill ? '仅历史记录调用历史业务质量分析接口，其他记录执行常规能力。' : ''}` : '围绕任务目标组织分析和结论。', tool: standardSkill ? `历史业务质量分析接口 / ${standardSkill.name}` : skill?.id },
       { title: '生成结果文件', text: rows ? '生成执行报告，将有效产物打包为 ZIP。' : '整理文字结论，按需求生成执行报告并打包为 ZIP。' },
       { title: '校验与归档', text: '核对输入、处理数量和文件清单，将产物保存至任务结果和下载页面。' },

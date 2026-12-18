@@ -8,6 +8,15 @@ const page=await context.newPage(),ops=await context.newPage(),installed=await c
 const errors=[];context.on('weberror',e=>errors.push(e.error().message));
 context.on('console',m=>{if(m.type()==='error' && !(m.location().url.endsWith('/api/digital-human/embed-session')&&m.text().includes('410')))errors.push(m.text());});
 const btn=(p,name)=>p.getByRole('button',{name,exact:true});
+async function switchWorkspace(p, name) {
+  await p.locator('.project-switcher .el-select__wrapper').click();
+  await p.getByRole('combobox',{name:'切换项目',exact:true}).fill(name);
+  await p.locator('.project-switcher-popper').getByRole('option',{name,exact:true}).click();
+}
+const workspaceId=()=>page.evaluate(async()=>{
+  const {agentWorkData}=await import('/src/pinia/agentWork.ts');
+  return agentWorkData().currentProjectId;
+});
 const question=async text=>{await page.getByLabel('页面调整要求').fill(text);await btn(page,'发送调整要求').click();};
 const signIn=(p,name)=>p.addInitScript(user=>{if(window===window.top)localStorage.setItem('iovagent_login_user',user);},name);
 async function copyId(scope,p=page){
@@ -44,7 +53,7 @@ try{
   await signIn(page,'林晨');
   await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:base});
   await page.goto(base+'/index/my-humans');
-  await page.getByRole('combobox',{name:'切换项目'}).selectOption('P001');
+  await switchWorkspace(page,'华东干线在途监控');
   await btn(page,'我的数字人').click();
   const chat=page.getByRole('region',{name:'项目聊天',exact:true});
   const pages=page.getByRole('region',{name:/^我的数字人功能/});
@@ -128,10 +137,9 @@ try{
   assert.match(await message(page,'按日期展示近30天'),/近 30 天[\s\S]*按日期/);
   for(const t of ['帮我做任务','请导入运单','召唤车辆技能'])assert.match(await message(page,t),/不执行任务/);
   assert.equal(await page.locator('.dh-widget nav,.dh-widget input[type=file],.dh-widget .dh-skill-list').count(),0);
-  const switcher=page.getByRole('combobox',{name:'切换项目'});
   await page.getByLabel('数字人消息').fill('发货量草稿');
   await chooser.selectOption({label:'默认项目'});
-  assert.equal(await switcher.inputValue(),'P001');
+  assert.equal(await workspaceId(),'P001');
   assert.equal(await page.locator('.dh-log .mine').count(),0);
   assert.equal(await page.getByLabel('数字人消息').inputValue(),'');
   assert.match(await message(page,'统计发货量'),/默认项目/);
@@ -139,17 +147,18 @@ try{
   assert.equal(await page.getByLabel('数字人消息').inputValue(),'发货量草稿');
   assert.equal(await page.locator('.dh-log .mine').count(),5);
   await btn(chat,'结束预览').click();
-  await switcher.selectOption({label:'默认项目'});
+  await switchWorkspace(page,'默认项目');
   await btn(page,'我的数字人').click();
   assert.equal(await chat.count(),1);
-  const secondProject=await switcher.inputValue();
+  const secondProject=await workspaceId();
+  assert.notEqual(secondProject,'P001');
   assert.equal(await copyId(chat),chatId);
   const legacyChatId=chatId+':'+encodeURIComponent(secondProject);
   const otherChatTicket=await ticket(appId,secret,legacyChatId);
   await assert.rejects(management.evaluate(({appId,otherChatTicket})=>document.querySelector('[data-v-app]').__vue_app__.config.globalProperties.$pinia._s.get('embedSystems').redeem(appId,'project-chat',otherChatTicket,'P001'),{appId,otherChatTicket}),/无效/);
   await btn(chat,'预览').click();await btn(page,'打开项目对话数字人').click();
   assert.equal(await page.locator('.dh-log .mine').count(),0);
-  await switcher.selectOption('P001');await btn(page,'我的数字人').click();
+  await switchWorkspace(page,'华东干线在途监控');await btn(page,'我的数字人').click();
   await btn(page,'创建第一个数字人功能').click();
   await page.getByRole('button',{name:/到货准时看板/}).click();
   await page.getByLabel('页面名称').fill('履约分析');
@@ -216,7 +225,7 @@ try{
     const isolate=await browser.newContext({storageState:await context.storageState()});
     const viewer=await isolate.newPage();await signIn(viewer,'周明');
     await viewer.goto(base+'/index/my-humans');
-    await viewer.getByRole('combobox',{name:'切换项目'}).selectOption('P001');
+    await switchWorkspace(viewer,'华东干线在途监控');
     await viewer.goto(base+'/index/digital-human/'+id);
     await viewer.getByText(/页面尚未发布/).waitFor();
     await viewer.goto(base+'/index/my-humans/embeds');
@@ -246,7 +255,7 @@ try{
   const pageCode=sample(appId,id),jsCode=pageCode;
   const memberCtx=await browser.newContext({storageState:await context.storageState()});
   const member=await memberCtx.newPage();await signIn(member,'研发同事');
-  await member.goto(base+'/index/my-humans');await member.getByRole('combobox',{name:'切换项目'}).selectOption('P001');await btn(member,'我的数字人').click();
+  await member.goto(base+'/index/my-humans');await switchWorkspace(member,'华东干线在途监控');await btn(member,'我的数字人').click();
   const publicRow=member.getByRole('row').filter({hasText:'履约分析'});
   assert.equal(await publicRow.locator('.dh-page-id code').innerText(),id);
   assert.equal(await btn(publicRow,'嵌入数字人').count(),0);

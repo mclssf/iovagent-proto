@@ -102,6 +102,8 @@ export interface TmsSyncCustomer {
 }
 
 export type PageId =
+  | 'historyVehicles'
+  | 'historyDetail'
   | 'humans'
   | 'agent'
   | 'skills'

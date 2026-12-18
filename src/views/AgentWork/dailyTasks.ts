@@ -105,6 +105,7 @@ export interface TaskAgentDecision {
 }
 
 export interface DailyTask extends Omit<DailyTaskDraft, 'trigger'> {
+  historyTaskId?: string;
   trigger: 'once' | 'email';
   scenario?: 'waybill-evidence';
   enterpriseName?: string;
@@ -122,6 +123,8 @@ export interface DailyTask extends Omit<DailyTaskDraft, 'trigger'> {
 }
 
 export interface TaskRun {
+  trajectoryVehicles?: import('./historyTypes').HistoryVehicle[];
+  historySubmission?: import('./historyTypes').HistorySubmission;
   id: string;
   startedAt: number;
   finishedAt?: number;
