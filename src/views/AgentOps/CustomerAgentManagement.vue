@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CustomerKnowledge from '@/views/TransportV2/CustomerKnowledge.vue';
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Icon } from '@packages/icon';
@@ -17,6 +18,7 @@ const store = useAgentOpsStore();
 const search = ref('');
 const typeFilter = ref('全部');
 const editingId = ref('');
+const detailTab=ref('Agent 配置');
 const selectedAgentId = ref('');
 const editorHeading = ref<HTMLElement>();
 const draft = reactive<Record<string, CustomerAgentBinding>>({});
@@ -45,6 +47,7 @@ function openCustomer(item: ActivatedCustomer, agentId?: string) {
   savedDraft.value = fingerprint();
   formError.value = '';
   editingId.value = item.id;
+  detailTab.value='Agent 配置';
   nextTick(() => editorHeading.value?.focus());
 }
 function setMode(mode: AgentConfigurationMode) {
@@ -100,16 +103,18 @@ onBeforeUnmount(() => emit('editingChange', false));
     <div class="customer-table-scroll"><table class="customer-table"><thead><tr><th>客户</th><th>开通周期（合同开始 — 合同结束）</th><th>开通类型</th><th>Agent 配置方式</th><th>操作</th></tr></thead><tbody>
       <tr v-for="item in filteredCustomers" :key="item.id"><td><strong>{{ item.name }}</strong><p class="customer-cid">CID：{{ item.cid }}</p></td><td class="customer-dates">{{ item.contractStart }} <span>—</span> {{ item.contractEnd }}</td><td><span class="agent-status" :class="item.activationType === '试用' ? 'is-warning' : 'is-success'">{{ item.activationType }}</span></td><td><div class="agent-tags"><span v-for="binding in store.customerAgentBindings(item.id)" :key="binding.agentId" class="agent-tag">{{ agentName(binding.agentId) }} · {{ binding.mode === 'default' ? '遵循默认' : '自定义' }}</span></div></td><td><button type="button" class="ops-secondary" :aria-label="`配置 ${item.name}`" @click="openCustomer(item)">配置</button></td></tr>
     </tbody></table><div v-if="!filteredCustomers.length" class="agent-empty"><h3>没有匹配的客户</h3><p>尝试其他名称或开通类型。</p><button class="ops-secondary" @click="search = ''; typeFilter = '全部'">清除筛选</button></div></div>
-    <p class="customer-footnote">选择客户，配置其可用的 Agent 与能力。</p>
+    <p class="customer-footnote">客户与合同为演示数据。配置保存在当前演示会话中。</p>
   </section>
 
   <section v-if="customer" class="agent-editor-page" aria-label="客户 Agent 配置页面">
     <header class="agent-editor-header">
       <div class="agent-editor-title"><button type="button" class="agent-back" @click="backToList"><Icon :svg="strokeIconPaths.arrowUp" :size="16" svg-class="-rotate-90" />返回客户列表</button><h2 ref="editorHeading" tabindex="-1">{{ customer.name }}<span>客户 Agent 配置</span></h2><dl class="customer-contract"><div><dt>CID：</dt><dd>{{ customer.cid }}</dd></div><div><dt>开通类型：</dt><dd>{{ customer.activationType }}</dd></div><div><dt>合同周期：</dt><dd>{{ customer.contractStart }} — {{ customer.contractEnd }}</dd></div></dl></div>
-      <div class="agent-editor-actions"><span :class="{ 'is-dirty': hasChanges }" role="status">{{ hasChanges ? '有未保存的修改' : '配置已保存' }}</span><button type="button" class="ops-secondary" @click="save()">保存配置</button><button type="button" class="ops-primary" :disabled="!activeAgent" @click="save(true)">保存并检测当前 Agent</button></div>
+      <div v-if="detailTab==='Agent 配置'" class="agent-editor-actions"><span :class="{ 'is-dirty': hasChanges }" role="status">{{ hasChanges ? '有未保存的修改' : '配置已保存' }}</span><button type="button" class="ops-secondary" @click="save()">保存配置</button><button type="button" class="ops-primary" :disabled="!activeAgent" @click="save(true)">保存并检测当前 Agent</button></div>
       <p v-if="formError" class="agent-form-error" role="alert">{{ formError }}</p>
     </header>
-    <div class="customer-editor-body">
+    <nav class="customer-detail-tabs" role="tablist" aria-label="客户详情标签"><button v-for="t in ['Agent 配置','客户知识库']" :key="t" role="tab" :aria-selected="detailTab===t" @click="detailTab=t">{{t}}</button></nav>
+    <div v-if="detailTab==='客户知识库'" class="customer-knowledge-pane"><CustomerKnowledge :key="customer.id" :customer-id="customer.id" /></div>
+    <div v-show="detailTab==='Agent 配置'" class="customer-editor-body">
       <aside class="customer-agent-nav" aria-label="选择客户 Agent"><h3>固定开通 Agent <span>{{ store.agents.length }} / {{ store.agents.length }}</span></h3>
         <div v-for="agent in store.agents" :key="agent.id" class="customer-agent-option" :class="{ selected: selectedAgentId === agent.id }"><input type="checkbox" checked disabled :aria-label="`已固定开通 ${agent.name}`" /><button type="button" :aria-pressed="selectedAgentId === agent.id" @click="selectedAgentId = agent.id"><strong>{{ agent.name }}</strong><span>{{ bindingSummary(agent.id) }}</span></button></div>
         <div v-for="id in invalidAgents" :key="id" class="agent-notice warning"><div><p>{{ agentName(id) }}</p><button class="agent-text-link" @click="delete draft[id]">移除失效 Agent</button></div></div>
@@ -133,7 +138,7 @@ onBeforeUnmount(() => emit('editingChange', false));
             <section class="customer-detection customer-config-block" aria-label="当前 Agent 冲突检测"><h3>调用冲突检测</h3><button v-if="report" class="agent-text-link" @click="reportOpen = true">{{ reportStale ? '配置已变化 · 查看上次检测结果' : `查看检测结果 · ${report.findings.length} 项` }}</button><p v-else>尚未检测，可在页首保存并检测。</p></section>
         </div>
         <div v-else class="agent-empty"><h3>请选择有效的 Agent</h3><p>已失效的 Agent 可从左侧移除；最新目录在 Agent 管理中同步。</p></div>
-        <p class="agent-editor-footnote">配置仅适用于当前所选客户。</p>
+        <p class="agent-editor-footnote">配置保存在当前演示会话中。</p>
       </div>
     </div>
     <CustomerConflictReport :open="reportOpen" :report="report" :customer-name="customer.name" :agent-name="activeAgent?.name ?? ''" :stale="reportStale" @close="reportOpen = false" @rerun="save(true)" />
@@ -141,6 +146,7 @@ onBeforeUnmount(() => emit('editingChange', false));
 </template>
 <style scoped src="./agentManagement.css"></style>
 <style scoped>
+.customer-detail-tabs{display:flex;gap:8px;border-bottom:1px solid #deded9;padding:12px 20px}.customer-detail-tabs button{padding:8px 12px;border-radius:6px}.customer-detail-tabs button[aria-selected="true"]{background:#253344;color:white}.customer-knowledge-pane{flex:1;min-height:0;overflow:auto}
 .customer-agent-nav input[type="checkbox"] { width: 15px; height: 15px; flex-shrink: 0; accent-color: #334155; cursor: default; }
 .customer-total { color: #64748b; white-space: nowrap; font-size: 12px; }
 .customer-type-filter { width: 120px; }

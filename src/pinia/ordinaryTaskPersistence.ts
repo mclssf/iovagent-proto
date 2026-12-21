@@ -1,4 +1,4 @@
-import type { DailyTask } from '@/views/AgentWork/dailyTasks';
+import type { DailyTask } from '@/views/AgentWork/ordinaryDailyTasks';
 import type { Project } from '@/views/AgentWork/interface';
 
 export const ordinaryTasksStorageKey = 'iovagent-ordinary-tasks-v2';

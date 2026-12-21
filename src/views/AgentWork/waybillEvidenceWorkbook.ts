@@ -1,6 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { utils, write } from 'xlsx';
-import type { TaskResultFile } from './dailyTasks';
+import type { TaskResultFile } from './ordinaryDailyTasks';
 import { parseWaybillTimestamp } from './taskInput';
 
 export const evidenceResultColumns = ['运单号', '车牌号', '装货地点', '装货时间', '卸货地点', '卸货时间', '执行结果', '生成图片路径'];

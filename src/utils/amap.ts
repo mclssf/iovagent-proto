@@ -4,6 +4,7 @@ let amapPromise: Promise<typeof AMap> | null = null;
 export type AMapCoordinate = [number, number];
 
 interface DrivingResult {
+  info?: string;
   routes?: Array<{
     distance?: number;
     steps?: Array<{ path?: AMap.LngLat[] }>;
@@ -15,8 +16,13 @@ interface DrivingService {
   search(
     start: AMap.LngLatLike,
     end: AMap.LngLatLike,
+    callback: (status: string, result: DrivingResult | string) => void,
+  ): void;
+  search(
+    start: AMap.LngLatLike,
+    end: AMap.LngLatLike,
     options: { waypoints?: AMap.LngLatLike[] },
-    callback: (status: string, result: DrivingResult) => void,
+    callback: (status: string, result: DrivingResult | string) => void,
   ): void;
 }
 
@@ -96,11 +102,12 @@ export async function searchDrivingRoute(
   const end = rest.pop()!;
 
   return new Promise<{ distance: number; duration: number; path: AMapCoordinate[] }>((resolve, reject) => {
-    driving.search(start!, end, { waypoints: rest }, (status, result) => {
-      const route = result.routes?.[0];
+    const handleResult = (status: string, result: DrivingResult | string) => {
+      const response = typeof result === 'string' ? undefined : result;
+      const route = response?.routes?.[0];
       const path = route?.steps?.flatMap((step) => step.path ?? []).map((point) => point.toArray()) ?? [];
       if (status !== 'complete' || path.length < 2) {
-        reject(new Error('高德驾车路线规划失败'));
+        reject(new Error(response?.info || (typeof result === 'string' ? result : status)));
         return;
       }
       resolve({
@@ -108,6 +115,8 @@ export async function searchDrivingRoute(
         duration: route?.time ?? 0,
         path,
       });
-    });
+    };
+    if (rest.length > 0) driving.search(start!, end, { waypoints: rest }, handleResult);
+    else driving.search(start!, end, handleResult);
   });
 }

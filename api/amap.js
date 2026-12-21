@@ -11,6 +11,18 @@ function isSafeUpstreamPath(pathname) {
   return Boolean(pathname) && !pathname.includes('..') && !pathname.includes('://');
 }
 
+function pageReferer(headers) {
+  const source = headers.referer || headers.origin;
+  const host = headers['x-forwarded-host'] || headers.host;
+  if (!source || !host || Array.isArray(host)) return undefined;
+  try {
+    const page = new URL(source);
+    return page.host === host ? `${page.origin}/` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export default async function handler(request, response) {
   const securityCode = process.env.AMAP_SECURITY_CODE;
   if (!securityCode) {
@@ -32,8 +44,9 @@ export default async function handler(request, response) {
   upstreamUrl.searchParams.set('jscode', securityCode);
 
   try {
+    const referer = pageReferer(request.headers);
     const upstream = await fetch(upstreamUrl, {
-      headers: { Accept: request.headers.accept || '*/*', ...(typeof request.headers.referer === 'string' ? { Referer: request.headers.referer } : {}) },
+      headers: { Accept: request.headers.accept || '*/*', ...(referer ? { Referer: referer } : {}) },
       method: request.method === 'HEAD' ? 'HEAD' : 'GET',
     });
     response.status(upstream.status);

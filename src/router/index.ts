@@ -1,6 +1,7 @@
 import type { Router } from 'vue-router';
 
 import { createRouter, createWebHashHistory, createWebHistory } from 'vue-router';
+import { dispatchId, waybills } from '@/views/Dispatch/dispatchDemo';
 
 export let router!: Router;
 
@@ -19,6 +20,16 @@ export function handleRouter(_routerList: any) {
         component: () => import('@/views/LoginAgent.vue'),
       },
       {
+        path: '/tms/dispatches',
+        name: 'tms-dispatches',
+        component: () => import('@/views/Dispatch/TmsDispatchShell.vue'),
+      },
+      {
+        path: '/tms/dispatches/:dispatchId',
+        name: 'tms-dispatch-detail',
+        component: () => import('@/views/Dispatch/TmsDispatchShell.vue'),
+      },
+      {
         path: '/agent-ops',
         name: 'agent-ops',
         component: () => import('@/views/AgentOpsConfig.vue'),
@@ -28,6 +39,9 @@ export function handleRouter(_routerList: any) {
         component: () => import('@/views/AgentWork/index.view.vue'),
         redirect: { name: 'agent-work-agent' },
         children: [
+          { path: 'events', name: 'agent-work-events', redirect: to=>({path:'/index/daily-tasks',query:{...to.query,taskId:to.query.taskId||'p1-status',panel:'events'}}) },
+          { path: 'config', name: 'agent-work-config', redirect: '/index/knowledge-base' },
+          { path: 'projects/detail', name: 'agent-work-project-detail', component: () => import('@/views/TransportV2/ProjectDetail.vue') },
           {
             path: 'agent',
             name: 'agent-work-agent',
@@ -55,6 +69,11 @@ export function handleRouter(_routerList: any) {
             component: () => import('@/views/Dispatch/DispatchWorkspace.vue'),
           },
           {
+            path: 'dispatches/:dispatchId/waybills/:waybillId',
+            name: 'agent-work-dispatch-waybill-detail',
+            component: () => import('@/views/AgentWork/views/orderDetail.view.vue'),
+          },
+          {
             path: 'dispatches/:dispatchId',
             name: 'agent-work-dispatch-detail',
             component: () => import('@/views/Dispatch/DispatchWorkspace.vue'),
@@ -68,7 +87,22 @@ export function handleRouter(_routerList: any) {
           {
             path: 'detail',
             name: 'agent-work-detail',
-            component: () => import('@/views/AgentWork/views/orderDetail.view.vue'),
+            redirect: () => ({ name: 'agent-work-dispatch-waybill-detail', params: { dispatchId, waybillId: waybills[0]!.id }, query: { mode: 'transfer' } }),
+          },
+          {
+            path: 'transport/orders',
+            name: 'agent-work-transport-orders',
+            component: () => import('@/views/TransportV2/TransportWorkspace.vue'),
+          },
+          {
+            path: 'transport/detail',
+            name: 'agent-work-transport-detail',
+            component: () => import('@/views/TransportV2/TransportWorkspace.vue'),
+          },
+          {
+            path: 'transport/risk',
+            name: 'agent-work-transport-risk',
+            component: () => import('@/views/TransportV2/EventWorkspace.vue'),
           },
           {
             path: 'cargo-sources',

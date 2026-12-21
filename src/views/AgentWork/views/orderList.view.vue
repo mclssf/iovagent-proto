@@ -2,27 +2,26 @@
 import { Icon } from '@packages/icon';
 import { storeToRefs } from 'pinia';
 import { computed, onMounted, ref } from 'vue';
-import { usePhase1 } from '@/pinia/phase1';
-import { dateText, sessionNames } from '@/views/Phase1/catalog';
-import WaybillImportDemo from '@/views/Phase1/WaybillImportDemo.vue';
-import { waybillPlanWindow, waybillStops, waybillVehicles } from '../waybillDisplay';
+import { useRouter } from 'vue-router';
 
 import { agentWorkData } from '@/pinia/agentWork';
+import { allDispatches as staticDispatches, pendingDispatch, type DispatchScenario } from '@/views/Dispatch/dispatchScenarios';
+import { stopForWaybill } from '@/views/Dispatch/dispatchScenarios';
+import { useMonitoringDemo } from '@/views/Dispatch/monitoringDemo';
+import VehicleDriverList from '@/views/Dispatch/VehicleDriverList.vue';
 
 import { strokeIconPaths } from '../strokeIconPaths';
 import { useAgentWorkNav } from '../useAgentWorkNav';
-import { badgeToneClass, tableRiskPillClass, tableStatusPillClass } from '../utils';
+import { tableRiskPillClass, tableStatusPillClass } from '../utils';
 
 const props = defineProps<{
   listMode: 'orders' | 'risk';
 }>();
 
 const store = agentWorkData();
-const monitoring = usePhase1();
-const monitoringManaged = computed(() => !!monitoring.configs[store.currentProjectId]?.selectedSkills.length);
-const showImportDemo = ref(false);
+const demo = useMonitoringDemo();
+const router = useRouter();
 const {
-  currentProjectOrders: ordersSeed,
   ordersRiskFilter,
   ordersStatusFilter,
   ordersKeyword,
@@ -32,84 +31,146 @@ const {
   riskOrdersSource,
   riskOrdersKeyword,
 } = storeToRefs(store);
-const { openOrderDetail, createDownload } = useAgentWorkNav();
+const { goPage, openOrderDetail, createDownload } = useAgentWorkNav();
 
 const isOrders = () => props.listMode === 'orders';
+const allDispatches = computed(() => demo.dispatches);
+const mergedWaybillIds = computed(() => new Set(allDispatches.value.flatMap(dispatch => dispatch.waybills.map(item => item.id))));
+const allOrders = computed(() => {
+  const imported = pendingDispatch;
+  const rows = imported?.waybills.map(waybill => ({
+    id: waybill.id, plate: imported.plate, driver: imported.driver, carrier: imported.carrier, unregisteredPlates: imported.unregisteredPlates,
+    route: `${stopForWaybill(imported, waybill.pickupId)?.name ?? ''} → ${stopForWaybill(imported, waybill.deliveryId)?.name ?? ''}`,
+    factory: waybill.customer, status: '待开始', risk: '无风险', issue: '配载中', source: '客户运单导入',
+    startTime: imported.plannedStart, updated: imported.createdAt, eta: imported.plannedEnd,
+  })) ?? [];
+  return [...store.ordersSeed, ...rows].map(o => {
+    const dispatch = dispatchForOrder(o.id);
+    const waybill = dispatch?.waybills.find(item => item.id === o.id);
+    return dispatch && waybill ? { ...o,
+      status: dispatch.id !== pendingDispatch.id ? demo.statusForWaybill(dispatch, waybill.pickupId, waybill.deliveryId) : '待开始',
+      risk: demo.riskForWaybill(dispatch, waybill.pickupId, waybill.deliveryId),
+    } : o;
+  });
+});
+const displayedOrders = computed(() => allOrders.value.filter(o =>
+    (ordersRiskFilter.value === '全部' || o.risk === ordersRiskFilter.value)
+    && (ordersStatusFilter.value === '全部' || o.status === ordersStatusFilter.value)
+    && (!ordersKeyword.value || `${o.id}${o.plate}${o.carrier}${o.route}`.includes(ordersKeyword.value))
+    && (!ordersStartDate.value || o.startTime.slice(0, 10) >= ordersStartDate.value)
+    && (!ordersEndDate.value || o.startTime.slice(0, 10) <= ordersEndDate.value),
+));
+const riskScope = ref<'waybill' | 'dispatch'>('waybill');
+const riskWaybillsFiltered = computed(() => allOrders.value.filter(o => {
+  const keyword = riskOrdersKeyword.value.trim().toLowerCase();
+  return o.risk !== '无风险'
+    && (riskOrdersRisk.value === '全部异常' || o.risk === riskOrdersRisk.value)
+    && (riskOrdersSource.value === '全部来源' || o.source.includes(riskOrdersSource.value))
+    && (!keyword || `${o.id}${o.plate}${o.driver}${o.carrier}${o.route}${o.issue}`.toLowerCase().includes(keyword));
+}));
+const riskDispatchesFiltered = computed(() => allDispatches.value.filter(dispatch => {
+  const keyword = riskOrdersKeyword.value.trim().toLowerCase();
+  const searchText = `${dispatch.id}${dispatch.waybills.map(item => item.id).join('')}${dispatch.plate}${dispatch.issue}${dispatch.source}${dispatch.stops.map(stop => stop.city).join('')}`.toLowerCase();
+  return demo.riskFor(dispatch) !== '无风险'
+    && (riskOrdersRisk.value === '全部异常' || riskOrdersRisk.value === demo.riskFor(dispatch))
+    && (riskOrdersSource.value === '全部来源' || dispatch.source.includes(riskOrdersSource.value))
+    && (!ordersStartDate.value || dispatch.plannedStart.slice(0, 10) >= ordersStartDate.value)
+    && (!ordersEndDate.value || dispatch.plannedStart.slice(0, 10) <= ordersEndDate.value)
+    && (!keyword || searchText.includes(keyword));
+}));
+
+function dispatchRoute(dispatch: DispatchScenario) {
+  const pickups = dispatch.stops.filter(stop => stop.role === '提货');
+  const deliveries = dispatch.stops.filter(stop => stop.role === '卸货');
+  return `${pickups[0]?.city ?? ''}（${pickups.length} 处）→ ${deliveries[0]?.city ?? ''}（${deliveries.length} 处）`;
+}
+
+function openDispatchRisk(dispatch: DispatchScenario) {
+  if (demo.beforeStart(dispatch)) return;
+  router.push({ name: 'agent-work-dispatch-detail', params: { dispatchId: dispatch.id }, query: { mode: 'transfer' } });
+}
+function dispatchForOrder(id: string) { return [...staticDispatches, pendingDispatch].find(item => item.waybills.some(waybill => waybill.id === id)); }
+function orderDetailBlocked(id: string) {
+  const dispatch = dispatchForOrder(id);
+  return Boolean(dispatch && (!demo.dispatches.some(item => item.id === dispatch.id) || demo.beforeStart(dispatch)));
+}
 
 onMounted(() => {
   store.ensureOrdersDateRange();
 });
+
+function generateRiskBrief() {
+  store.generateRiskBrief();
+  goPage('agent');
+}
 </script>
 
 <template>
-  <div class="order-list-page flex h-full min-h-0 min-w-0 flex-col bg-white">
-    <div class="shrink-0">
+  <div class="flex h-full flex-col space-y-3">
+    <div class="overflow-hidden rounded-md border border-[#deded9] bg-white">
       <div class="flex h-12 items-center justify-between gap-4 border-b border-[#e2e2dc] px-4">
         <div class="flex items-center gap-2.5">
-          <div class="flex items-center justify-center text-slate-700">
+          <div class="flex h-7 w-7 items-center justify-center rounded-md bg-[#f2f2ef] text-slate-700">
             <Icon :svg="strokeIconPaths.list" :size="16" />
           </div>
           <div>
-            <h1 class="text-[13px] font-semibold leading-5 text-slate-950">
-              {{ isOrders() ? '运单列表' : '异常运单列表' }}
+            <h1 class="text-sm font-semibold leading-5 text-slate-950">
+              {{ isOrders() ? '运单列表' : '异常列表' }}
             </h1>
           </div>
+          <div v-if="!isOrders()" class="ml-3 flex rounded-md bg-[#f2f2ef] p-1 text-xs" role="group" aria-label="异常列表视图"><button type="button" class="rounded px-3 py-1.5" :class="riskScope === 'waybill' ? 'bg-white font-semibold text-slate-900 shadow-sm' : 'text-slate-600'" @click="riskScope = 'waybill'">按运单</button><button type="button" class="rounded px-3 py-1.5" :class="riskScope === 'dispatch' ? 'bg-white font-semibold text-slate-900 shadow-sm' : 'text-slate-600'" @click="riskScope = 'dispatch'">按调度单</button></div>
         </div>
-        <div v-if="isOrders()" class="flex gap-2">
-          <button v-if="monitoringManaged" type="button" class="rounded-md border border-slate-300 px-3 py-2 text-xs text-slate-700" @click="showImportDemo = !showImportDemo">接口 / 表格导入演示</button>
+        <div class="flex gap-2">
+          <button
+            v-if="!isOrders() && riskScope === 'waybill'"
+            type="button"
+            class="rounded-md border border-[#deded9] bg-[#f7f7f5] px-4 py-2 text-sm font-medium text-slate-700 hover:bg-white hover:text-slate-900"
+            @click="generateRiskBrief()"
+          >
+            生成简报
+          </button>
           <button
             type="button"
             class="flex items-center rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white"
-            @click="createDownload('当前运单列表筛选结果')"
+            @click="createDownload(isOrders() ? '当前运单列表筛选结果' : riskScope === 'dispatch' ? '当前异常调度单筛选结果' : '当前异常运单筛选结果')"
           >
             <Icon :svg="strokeIconPaths.download" :size="18" svg-class="mr-1 inline" /> 下载当前结果
           </button>
         </div>
       </div>
-      <WaybillImportDemo v-if="isOrders() && monitoringManaged && showImportDemo" :project-id="store.currentProjectId" />
-      <div v-if="isOrders() && monitoringManaged" class="grid grid-cols-4 gap-3 border-b border-[#e2e2dc] px-4 py-3"><div v-for="item in [{ label: '运单总量', value: ordersSeed.length }, { label: '监听中', value: monitoring.orders.filter(order => order.projectId === store.currentProjectId && ['active', 'subscribing'].includes(order.session)).length }, { label: '高风险', value: ordersSeed.filter(order => order.risk === '高风险').length }, { label: '已完成', value: ordersSeed.filter(order => order.status === '已完成').length }]" :key="item.label"><div class="text-xs text-slate-600">{{ item.label }}</div><div class="mt-1 text-lg font-semibold text-slate-900">{{ item.value }}</div></div></div>
-      <div v-else-if="isOrders()" class="grid grid-cols-4 gap-3 border-b border-[#e2e2dc] p-4">
+      <div v-if="isOrders()" class="grid grid-cols-2 gap-3 p-4 md:grid-cols-5">
         <div class="rounded-md bg-[#f7f7f5] p-3">
           <div class="text-xs text-slate-500">全部</div>
           <div class="mt-1 text-xl font-semibold text-slate-900">
-            {{ ordersSeed?.length }}
+            {{ allOrders.length }}
           </div>
         </div>
         <div class="rounded-md bg-[#f7f7f5] p-3">
           <div class="text-xs text-slate-500">高风险</div>
           <div class="mt-1 text-xl font-semibold text-red-600">
-            {{ ordersSeed.filter((o) => o.risk === '高风险').length }}
+            {{ allOrders.filter((o) => o.risk === '高风险').length }}
           </div>
         </div>
         <div class="rounded-md bg-[#f7f7f5] p-3">
           <div class="text-xs text-slate-500">低风险</div>
           <div class="mt-1 text-xl font-semibold text-orange-600">
-            {{ ordersSeed.filter((o) => o.risk === '低风险').length }}
+            {{ allOrders.filter((o) => o.risk === '低风险').length }}
           </div>
         </div>
         <div class="rounded-md bg-[#f7f7f5] p-3">
           <div class="text-xs text-slate-500">无风险</div>
           <div class="mt-1 text-xl font-semibold text-emerald-600">
-            {{ ordersSeed.filter((o) => o.risk === '无风险').length }}
+            {{ allOrders.filter((o) => o.risk === '无风险').length }}
           </div>
         </div>
-      </div>
-      <div v-else class="border-b border-orange-100 bg-orange-50 px-4 py-3">
-        <div class="flex items-start gap-3">
-          <div class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-orange-100 text-orange-700">
-            <Icon :svg="strokeIconPaths.shield" :size="14" />
-          </div>
-          <div>
-            <div class="text-sm font-semibold text-orange-900">当日异常运单分析</div>
-            <div class="mt-1 text-sm leading-6 text-orange-800">
-              {{ monitoringManaged ? `当前筛选范围内有 ${store.riskOrdersFiltered.length} 条异常运单，建议核对运输事件及未恢复异常。` : store.riskOrdersSummary + '建议优先复核非目的地物流园长停和轨迹造假高风险事件。' }}
-            </div>
-          </div>
+        <div class="rounded-md bg-[#f7f7f5] p-3">
+          <div class="text-xs text-slate-500">未评估</div>
+          <div class="mt-1 text-xl font-semibold text-slate-600">{{ allOrders.filter((o) => o.risk === '未评估').length }}</div>
         </div>
       </div>
     </div>
-    <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div class="order-list-filters flex shrink-0 flex-wrap items-end gap-3 border-b border-[#e2e2dc] px-4 py-3">
+    <div class="flex h-0 flex-1 flex-col rounded-md border border-[#deded9] bg-white p-3">
+      <div class="mb-4 flex flex-wrap items-end gap-3">
         <template v-if="isOrders()">
           <label class="text-xs text-slate-500">
             <span class="mb-1 block">时间筛选</span>
@@ -135,25 +196,26 @@ onMounted(() => {
               <option>全部</option>
               <option>高风险</option>
               <option>低风险</option>
-              <option>无风险</option><option>车辆未入网</option>
+              <option>无风险</option>
+              <option>未评估</option>
             </select>
           </label>
           <label class="text-xs text-slate-500"
             ><span class="mb-1 block">运单状态</span>
             <select v-model="ordersStatusFilter" class="min-h-[40px] rounded-md border border-[#deded9] bg-[#fbfbfa] px-3 py-2 text-sm text-slate-700">
               <option>全部</option>
-              <option>待发车</option>
-              <option>装货中</option>
               <option>在途</option>
-              <option>卸货中</option>
+              <option>装货中</option>
+              <option>已到货</option>
               <option>已完成</option>
+              <option>已签收</option>
             </select>
           </label>
-          <label class="min-w-0 flex-1 basis-[280px] text-xs text-slate-500"
+          <label class="min-w-[280px] flex-1 text-xs text-slate-500"
             ><span class="mb-1 block">关键词</span>
             <div class="flex min-h-[40px] items-center rounded-md border border-[#deded9] bg-[#fbfbfa] px-3">
               <Icon :svg="strokeIconPaths.search" :size="15" svg-class="text-slate-400" />
-              <input v-model="ordersKeyword" class="min-w-0 w-full px-2 py-2 text-sm outline-none" placeholder="运单号 / 车牌 / 承运商 / 线路" />
+              <input v-model="ordersKeyword" class="w-full px-2 py-2 text-sm outline-none" placeholder="运单号 / 车牌 / 承运商 / 线路" />
             </div>
           </label>
         </template>
@@ -179,7 +241,7 @@ onMounted(() => {
           <label class="text-xs text-slate-500"
             ><span class="mb-1 block">风险分组</span>
             <select v-model="riskOrdersRisk" class="min-h-[40px] rounded-md border border-[#deded9] bg-[#fbfbfa] px-3 py-2 text-sm text-slate-700">
-              <option>全部异常</option><option>车辆未入网</option>
+              <option>全部异常</option>
               <option>高风险</option>
               <option>低风险</option>
             </select>
@@ -193,79 +255,85 @@ onMounted(() => {
               <option>GPS分析</option>
             </select>
           </label>
-          <label class="min-w-0 flex-1 basis-[320px] text-xs text-slate-500"
+          <label class="min-w-[320px] flex-1 text-xs text-slate-500"
             ><span class="mb-1 block">关键词</span>
             <div class="flex min-h-[40px] items-center rounded-md border border-[#deded9] bg-[#fbfbfa] px-3">
               <Icon :svg="strokeIconPaths.search" :size="15" svg-class="text-slate-400" />
-              <input v-model="riskOrdersKeyword" class="min-w-0 w-full px-2 py-2 text-sm outline-none" placeholder="搜索异常运单 / 车牌 / 异常类型 / 承运商" />
+              <input v-model="riskOrdersKeyword" class="w-full px-2 py-2 text-sm outline-none" :placeholder="riskScope === 'dispatch' ? '调度单号 / 运单号 / 车牌 / 异常类型' : '运单号 / 车牌 / 异常类型 / 承运商'" />
             </div>
           </label>
         </template>
       </div>
-      <div class="order-list-table min-h-0 min-w-0 flex-1 overflow-auto">
-        <table class="w-full min-w-[1220px] border-collapse text-left text-sm">
-          <thead class="sticky top-0 z-10 bg-[#f7f7f5]">
+      <div class="h-0 flex-1 overflow-y-auto rounded-md border border-[#deded9]">
+        <table v-if="isOrders() || riskScope === 'waybill'" class="w-full min-w-[940px] border-collapse text-left text-sm">
+          <thead class="bg-[#f7f7f5]">
             <tr class="text-xs font-semibold text-slate-500">
               <th class="px-4 py-3 align-middle">运单</th>
               <th class="px-4 py-3 align-middle">线路</th>
               <th class="px-4 py-3 align-middle">状态</th>
               <th class="px-4 py-3 align-middle">风险</th>
               <th class="px-4 py-3 align-middle">异常说明</th>
-              <th class="px-4 py-3 align-middle">运单时间</th>
+              <th class="px-4 py-3 align-middle">开始时间</th>
               <th class="px-4 py-3 align-middle">操作</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-[#ededea] bg-white">
-            <tr v-for="o in isOrders() ? store.ordersFiltered : store.riskOrdersFiltered" :key="o.id" class="hover:bg-[#f7f7f5]">
+            <tr v-for="o in isOrders() ? displayedOrders : riskWaybillsFiltered" :key="o.id" class="hover:bg-[#f7f7f5]">
               <td class="px-4 py-4 align-middle">
-                <div class="font-semibold text-slate-900">
-                  {{ o.id }}
-                </div>
-                <div class="mt-0.5 text-xs leading-relaxed text-slate-400">{{ o.plate }} · {{ o.driver }}</div>
-                <div v-if="o.vehicleSegments?.length" class="order-list-vehicles"><span v-for="(plate, index) in waybillVehicles(o)" :key="`${o.id}-${index}`">第{{ index + 1 }}程 {{ plate }}</span></div>
-                <div v-if="o.loadType || o.dispatchId" class="order-list-tags"><span v-if="o.loadType" :title="o.loadType === '整车' ? '独立运单运输' : '多条运单拼载运输'">{{ o.loadType }}</span><span v-if="o.dispatchId">调度单 {{ o.dispatchId }}</span><span v-else-if="o.loadType === '零担'">调度单待关联</span></div>
+                <div class="flex flex-wrap items-center gap-1.5 font-semibold text-slate-900">{{ o.id }}<span v-if="isOrders() && mergedWaybillIds.has(o.id)" class="inline-flex rounded border border-[#c9dae6] bg-[#eef6fa] px-1.5 py-0.5 text-[10px] font-medium leading-4 text-[#1765a3]">多单合并</span></div>
+                <div class="mt-0.5 text-xs leading-relaxed text-slate-500"><VehicleDriverList :plates="o.plate" :drivers="o.driver" :unregistered-plates="o.unregisteredPlates" /></div>
               </td>
               <td class="px-4 py-4 align-middle">
                 <div class="font-semibold text-slate-800">{{ o.route }}</div>
                 <div class="mt-0.5 text-xs leading-relaxed text-slate-400">
                   {{ o.carrier }}
                 </div>
-                <div v-if="o.stops?.length" class="order-list-stops">
-                  <div v-for="(stop, index) in waybillStops(o).loading" :key="stop.id"><span>装货点{{ index + 1 }}</span><strong>{{ stop.place.name }}</strong><time>计划装货 {{ stop.plannedAt !== undefined ? dateText(stop.plannedAt) : '待补充' }}</time></div>
-                  <div v-for="(stop, index) in waybillStops(o).unloading" :key="stop.id"><span>卸货点{{ index + 1 }}</span><strong>{{ stop.place.name }}</strong><time>计划卸货 {{ stop.plannedAt !== undefined ? dateText(stop.plannedAt) : '待补充' }}</time></div>
-                </div>
               </td>
               <td class="px-4 py-4 align-middle">
                 <span :class="tableStatusPillClass()">{{ o.status }}</span>
-                <div v-if="o.monitoringId" class="mt-1 text-xs text-slate-600">{{ sessionNames[monitoring.orders.find(item => item.id === o.id)!.session] }}</div>
               </td>
               <td class="px-4 py-4 align-middle">
-                <span v-if="o.riskTags?.includes('车辆未入网')" class="mr-1 inline-flex rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-800">车辆未入网</span><span v-if="o.risk!=='无风险'||!o.riskTags?.length" :class="tableRiskPillClass(o.risk)">{{ o.risk }}</span>
+                <span :class="tableRiskPillClass(o.risk)">{{ o.risk }}</span>
               </td>
               <td class="px-4 py-4 align-middle">
                 <div class="text-sm text-slate-800">{{ o.issue }}</div>
                 <div class="mt-0.5 text-xs leading-relaxed text-slate-400">
-                  {{ o.source }}<span v-if="o.billingExempt" class="ml-2 text-emerald-700">免计费</span>
+                  {{ o.source }}
                 </div>
               </td>
-              <td class="px-4 py-4 align-middle text-xs text-slate-700">
-                <div>计划开始：{{ waybillPlanWindow(o).start !== undefined ? dateText(waybillPlanWindow(o).start) : '待补充' }}</div>
-                <div class="mt-1">计划结束：{{ waybillPlanWindow(o).end !== undefined ? dateText(waybillPlanWindow(o).end) : '待补充' }}</div>
-                <div class="mt-1 text-slate-400">创建：{{ o.startTime }}</div>
+              <td class="px-4 py-4 align-middle text-sm text-slate-700">
+                {{ o.startTime }}
               </td>
               <td class="px-4 py-4 align-middle">
                 <button
                   type="button"
                   class="rounded-md border border-[#deded9] px-3 py-1.5 text-xs hover:bg-slate-900 hover:text-white"
+                  :disabled="orderDetailBlocked(o.id)"
+                  :title="orderDetailBlocked(o.id) ? dispatchForOrder(o.id)?.id === 'D26103007105' ? '配载中，尚未开始监控' : '监控未开始' : ''"
                   @click="openOrderDetail(o)"
                 >
                   查看详情
                 </button>
               </td>
             </tr>
-            <tr v-if="(isOrders() ? store.ordersFiltered : store.riskOrdersFiltered).length === 0">
+            <tr v-if="(isOrders() ? displayedOrders : riskWaybillsFiltered).length === 0">
               <td colspan="7" class="p-8 text-center text-slate-400">暂无符合条件的数据</td>
             </tr>
+          </tbody>
+        </table>
+        <table v-else class="w-full min-w-[940px] border-collapse text-left text-sm">
+          <thead class="bg-[#f7f7f5]"><tr class="text-xs font-semibold text-slate-500"><th class="px-4 py-3">调度单</th><th class="px-4 py-3">线路</th><th class="px-4 py-3">风险</th><th class="px-4 py-3">异常事件</th><th class="px-4 py-3">关联运单</th><th class="px-4 py-3">计划开始</th><th class="px-4 py-3">操作</th></tr></thead>
+          <tbody class="divide-y divide-[#ededea] bg-white">
+            <tr v-for="dispatch in riskDispatchesFiltered" :key="dispatch.id" class="hover:bg-[#f7f7f5]">
+              <td class="px-4 py-4 font-semibold text-slate-900">{{ dispatch.id }}</td>
+              <td class="px-4 py-4 text-slate-800">{{ dispatchRoute(dispatch) }}<div class="mt-1 text-xs text-slate-500">{{ dispatch.plate }}</div></td>
+              <td class="px-4 py-4"><span :class="tableRiskPillClass(demo.riskFor(dispatch))">{{ demo.riskFor(dispatch) }}</span></td>
+              <td class="px-4 py-4 text-slate-800">{{ dispatch.issue }}<div class="mt-1 text-xs text-slate-500">{{ dispatch.source }}</div></td>
+              <td class="px-4 py-4 text-slate-700">{{ dispatch.waybills.length }} 条</td>
+              <td class="px-4 py-4 text-slate-700">{{ dispatch.plannedStart }}</td>
+              <td class="px-4 py-4"><button type="button" class="rounded-md border border-[#deded9] px-3 py-1.5 text-xs hover:bg-slate-900 hover:text-white" :disabled="demo.beforeStart(dispatch)" :title="demo.beforeStart(dispatch) ? '监控未开始' : ''" @click="openDispatchRisk(dispatch)">查看详情</button></td>
+            </tr>
+            <tr v-if="riskDispatchesFiltered.length === 0"><td colspan="7" class="p-8 text-center text-slate-400">暂无符合条件的数据</td></tr>
           </tbody>
         </table>
       </div>
@@ -273,17 +341,4 @@ onMounted(() => {
   </div>
 </template>
 
-<style lang="scss" scoped>
-.order-list-filters > label { max-width: 100%; }
-.order-list-filters input[type='date'] { min-width: 0; }
-.order-list-table { overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
-.order-list-table th:nth-child(1), .order-list-table td:nth-child(1) { min-width: 190px; }
-.order-list-table th:nth-child(2), .order-list-table td:nth-child(2) { min-width: 265px; }
-.order-list-table th:nth-child(6), .order-list-table td:nth-child(6) { min-width: 190px; }
-.order-list-vehicles, .order-list-tags { display: flex; flex-wrap: wrap; gap: 3px 6px; margin-top: 5px; color: #526887; font-size: 11px; line-height: 16px; }
-.order-list-vehicles span { display: block; width: 100%; }
-.order-list-tags span { padding: 1px 5px; border: 1px solid #dbe7f8; border-radius: 4px; background: #f8fbff; color: #345891; }
-.order-list-stops { display: grid; gap: 5px; margin-top: 7px; padding-top: 6px; border-top: 1px solid #edf0f0; font-size: 11px; line-height: 16px; }
-.order-list-stops > div { display: grid; grid-template-columns: 52px minmax(0, 1fr); column-gap: 5px; }
-.order-list-stops span { color: #526887; }.order-list-stops strong { min-width: 0; color: #334155; font-weight: 500; overflow-wrap: anywhere; }.order-list-stops time { grid-column: 2; color: #64748b; font-variant-numeric: tabular-nums; }
-</style>
+<style lang="scss" scoped></style>

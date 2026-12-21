@@ -6,21 +6,21 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { agentWorkData } from '@/pinia/agentWork';
-import { useAgentDailyTasks } from '@/pinia/agentDailyTasks';
-import type { DailyTask } from '../dailyTasks';
+import { useAgentOrdinaryTasks } from '@/pinia/agentOrdinaryTasks';
+import type { DailyTask } from '../ordinaryDailyTasks';
 import type { EmailOrderScenario } from '../interface';
-import { formatTaskTime, getTaskStatus, taskDuration, taskStatusLabels } from '../dailyTasks';
+import { formatTaskTime, getTaskStatus, taskDuration, taskStatusLabels } from '../ordinaryDailyTasks';
 import { downloadTaskResult, formatFileSize, visibleTaskFiles } from '../ordinaryTasks';
-import { emailDemoScenarios } from '../emailOrderDemo';
+import { emailDemoScenarios } from '../ordinaryEmailDemo';
 import { strokeIconPaths } from '../strokeIconPaths';
 import { useAgentWorkNav } from '../useAgentWorkNav';
-import DailyTaskDialog from '../component/dailyTask.dialog.vue';
+import DailyTaskDialog from '../component/ordinaryTask.dialog.vue';
 import EmailOrderResult from '../component/emailOrderResult.comp.vue';
 import MonitoringTasks from '@/views/Phase1/MonitoringTasks.vue';
 import '../dailyTasks.css';
 
 const work = agentWorkData();
-const store = useAgentDailyTasks();
+const store = useAgentOrdinaryTasks();
 const { goPage } = useAgentWorkNav();
 const route = useRoute();
 const selectedId = ref('');
@@ -85,7 +85,7 @@ function receiveMail(task: DailyTask) {
       <div class="dt-title"><Icon :svg="strokeIconPaths.file" :size="16" /><h1>做任务</h1><span class="dt-project-name">{{ isPersonal ? '个人任务' : work.currentProject.name }}</span></div>
       <button class="dt-icon" type="button" title="返回智能体工作台" aria-label="返回智能体工作台" @click="goPage('agent')"><Icon :svg="strokeIconPaths.msg" :size="16" /></button>
     </header>
-    <div v-if="!isPersonal" class="flex h-10 shrink-0 items-center gap-6 border-b border-[#e5e7eb] px-4 text-xs"><button type="button" class="h-full border-b-2" :class="taskView === 'ordinary' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-600'" @click="taskView = 'ordinary'">任务</button><button type="button" class="h-full border-b-2" :class="taskView === 'monitor' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-600'" @click="taskView = 'monitor'">在途监听</button></div>
+    <div v-if="!isPersonal" class="flex h-10 shrink-0 items-center gap-6 border-b border-[#e5e7eb] px-4 text-xs"><button type="button" class="h-full border-b-2" :class="taskView === 'ordinary' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-600'" @click="taskView = 'ordinary'">任务</button><button data-review-monitor type="button" class="h-full border-b-2" :class="taskView === 'monitor' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-600'" @click="taskView = 'monitor'">在途监听</button></div>
     <MonitoringTasks v-if="!isPersonal && taskView === 'monitor'" :project-id="projectId" />
     <div v-else class="dt-page-body" :class="{ 'has-panel': selected }">
       <div class="dt-task-column">

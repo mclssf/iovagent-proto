@@ -1,0 +1,8 @@
+<script lang="ts" setup>
+import { computed, ref } from 'vue';
+import { useTransportV2 } from '@/pinia/transportV2';
+const props=defineProps<{projectId:string;scope?:'客户默认'|'项目';customerId?:string}>(); const store=useTransportV2();const text=ref(props.scope==='客户默认'?'将客户默认停车阈值调整为45分钟':'将当前项目停车阈值调整为45分钟'); const feedback=ref('');
+const proposals=computed(()=>store.configProposals.filter(p=>(!props.scope||p.scope===props.scope)&&((p.scope==='项目'&&p.targetId===props.projectId)||(p.scope==='客户默认'&&p.targetId===(props.customerId||store.projectCustomers[props.projectId]||'ent-demo')))));
+function submit(){if(props.scope==='客户默认'&&!text.value.includes('客户默认')){feedback.value='客户知识库仅调整客户默认模板，请明确“客户默认”。';return;}if(props.scope==='项目'&&text.value.includes('客户默认')){feedback.value='客户默认模板请在客户知识库调整。';return;}feedback.value=store.proposeConfig(text.value,props.projectId,props.customerId);}
+</script>
+<template><section class="v2-policy"><h2>自然语言调整配置</h2><p>明确“当前项目”或“客户默认”；系统生成差异草稿，确认后保存，取消不改变配置。</p><label>调整要求<textarea v-model="text" rows="2" placeholder="将客户默认运输阶段调整为600分钟" style="width:100%"/></label><button :disabled="!text.trim()" @click="submit">生成配置草稿</button><p role="status">{{feedback}}</p><p v-if="store.error" role="alert">{{store.error}}</p><article v-for="p in proposals" :key="p.id" class="v2-row"><strong>{{p.scope}} · {{p.targetId}} · {{p.status}}</strong><p>{{p.summary}}</p><small>基于版本 {{p.baseVersion}}；客户默认修改不回写已有项目。</small><button :disabled="p.status!=='待确认'" @click="store.confirmConfig(p.id)">确认保存配置</button><button :disabled="p.status!=='待确认'" @click="p.status='已取消'">取消草稿</button></article></section></template>

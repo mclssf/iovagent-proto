@@ -1,4 +1,4 @@
-import type { DailyTask, TaskResultFile, TaskRun } from './dailyTasks';
+import type { DailyTask, TaskResultFile, TaskRun } from './ordinaryDailyTasks';
 import { createTaskResultPackage, taskRecords } from './ordinaryTasks';
 import { recordValue } from './taskInput';
 import { evidenceFieldAliases, evidenceInputError, evidenceTime, parseEvidenceInput } from './waybillEvidence';

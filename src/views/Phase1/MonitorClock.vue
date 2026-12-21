@@ -1,0 +1,3 @@
+<script setup lang="ts">import {usePhase1} from '@/pinia/phase1';import {dateText} from './catalog';const s=usePhase1();</script>
+<template><div class="monitor-clock"><span>本地模拟时间 <strong>{{dateText(s.now)}}</strong></span><button @click="s.advance(10)">推进10分钟</button><button @click="s.advance(60)">推进1小时</button><button @click="s.advance(72*60)">推进72小时</button><small>仅模拟监听、提醒、时效与天气；不调用真实服务。</small></div></template>
+<style scoped>.monitor-clock{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 20px;border-bottom:1px solid #e4e7ea;font-size:12px;flex-shrink:0}.monitor-clock button{background:white;border:1px solid #dce0e4;border-radius:5px;padding:4px 8px;cursor:pointer}.monitor-clock small{color:#75808a}</style>

@@ -1,30 +1,32 @@
 <script lang="ts" setup>
+import {usePhase1} from '@/pinia/phase1';
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { agentWorkData } from '@/pinia/agentWork';
+import { useTransportV2 } from '@/pinia/transportV2';
 import { useAgentDailyTasks } from '@/pinia/agentDailyTasks';
-import { usePhase1 } from '@/pinia/phase1';
 
 import MenuComp from './component/menu.comp.vue';
 
 const route = useRoute();
-const isOrderListRoute = computed(() => ['agent-work-orders', 'agent-work-risk'].includes(String(route.name)));
-const isFullBleedRoute = computed(() => ['agent-work-agent', 'agent-work-long-tasks', 'agent-work-daily-tasks', 'agent-work-downloads', 'agent-work-detail', 'agent-work-dispatches', 'agent-work-dispatch-detail'].includes(String(route.name)) || isOrderListRoute.value);
+const isFullBleedRoute = computed(() => ['agent-work-agent', 'agent-work-long-tasks', 'agent-work-daily-tasks'].includes(String(route.name)));
 const work = agentWorkData();
 const tasks = useAgentDailyTasks();
-const monitoring = usePhase1();
-watch(() => [monitoring.orders.map(order=>`${order.id}:${order.network?.status}`).join('|'), monitoring.anomalies.filter(item => item.status === 'active').length], () => {
-  const project = work.projects.find(item => item.id === 'MONITOR-EAST');
-  if (project) { project.total = monitoring.orders.filter(item => item.projectId === project.id).length; project.risk = new Set([...monitoring.orders.filter(order=>order.projectId===project.id&&order.network?.status==='unregistered').map(order=>order.id),...monitoring.anomalies.filter(item => item.status === 'active' && monitoring.orders.some(order => order.id === item.orderId && order.projectId === project.id)).map(item => item.orderId)]).size; }
-}, { immediate: true });
+const transport=useTransportV2();const monitor=usePhase1();
+watch(()=>work.currentProjectId,id=>transport.ensureAssessmentTasks(id),{immediate:true});
 watch(() => work.projects, (projects) => tasks.syncProjects(projects, work.ordersSeed), { immediate: true, deep: true });
+watch(()=>transport.orders,orders=>{for(const runtime of Object.values(tasks.projects)) {
+ const own=orders.filter(o=>o.projectId===runtime.projectId);runtime.total=own.length;
+ runtime.orders=own.map(o=>({id:o.id,plate:o.plate,driver:'项目司机',phone:'未提供',route:o.nodes.map(n=>n.name).join(' → '),phase:o.phase==='已结束'?'卸货结束':'行程在途',phaseChangedAt:Date.now()}));
+ const nodes=[...new Map(own.flatMap(o=>o.nodes).map(n=>[n.id,n])).values()];runtime.fences=nodes.map(n=>({id:n.id,name:`${n.role} · ${n.name}`,latitude:n.lat,longitude:n.lon,radius:500}));
+}}, {immediate:true,deep:true});
 let taskClock: ReturnType<typeof setInterval> | undefined;
-onMounted(() => { taskClock = setInterval(() => { tasks.tick(); monitoring.now = Date.now(); monitoring.tick(); }, 1000); });
+onMounted(() => { taskClock = setInterval(() => {tasks.tick();monitor.tick();}, 1000); });
 onBeforeUnmount(() => { if (taskClock) clearInterval(taskClock); });
 </script>
 
 <template>
-  <div class="grid h-screen grid-cols-[280px_minmax(0,1fr)] overflow-hidden bg-[#f7f7f6] text-slate-900" :class="{ 'knowledge-base-layout': ['agent-work-knowledge-base', 'agent-work-knowledge-base-empty'].includes(String(route.name)), 'daily-tasks-layout': route.name === 'agent-work-daily-tasks', 'downloads-layout': route.name === 'agent-work-downloads', 'agent-workbench-layout': route.name === 'agent-work-agent', 'project-create-layout': route.name === 'agent-work-project-create', 'order-detail-layout': route.name === 'agent-work-detail', 'order-list-layout': isOrderListRoute }">
+  <div class="v22-workspace grid h-screen grid-cols-[280px_minmax(0,1fr)] overflow-hidden bg-[#f7f7f6] text-slate-900" :class="{ 'transport-layout': ['agent-work-orders','agent-work-detail','agent-work-events','agent-work-risk','agent-work-transport-orders','agent-work-transport-detail','agent-work-transport-risk','agent-work-project-detail','agent-work-dispatches','agent-work-dispatch-detail','agent-work-dispatch-waybill-detail'].includes(String(route.name)), 'dispatch-embed-layout': ['agent-work-dispatch-detail','agent-work-dispatch-waybill-detail'].includes(String(route.name)) && route.query.embed === '1', 'knowledge-base-layout': ['agent-work-knowledge-base', 'agent-work-knowledge-base-empty'].includes(String(route.name)), 'daily-tasks-layout': route.name === 'agent-work-daily-tasks', 'agent-workbench-layout': route.name === 'agent-work-agent', 'project-create-layout': route.name === 'agent-work-project-create' }">
     <MenuComp class="project-navigation" />
 
     <main class="h-full overflow-hidden" :class="isFullBleedRoute ? 'bg-[#fcfcfc] p-0' : 'bg-[#f7f7f5] p-3'">
@@ -34,17 +36,14 @@ onBeforeUnmount(() => { if (taskClock) clearInterval(taskClock); });
 </template>
 
 <style lang="scss" scoped>
-:global(html:has(.order-list-layout)), :global(body:has(.order-list-layout)) { min-width: 0; }
-
-@media (max-width: 1000px) {
-  :global(html:has(.order-detail-layout)), :global(body:has(.order-detail-layout)) { min-width: 0; }
-  .order-detail-layout { grid-template-columns: minmax(0, 1fr); height: 100dvh; }
-  .order-detail-layout > .project-navigation { display: none; }
-}
-
+.dispatch-embed-layout { grid-template-columns: minmax(0, 1fr); }
+.dispatch-embed-layout > .project-navigation { display: none; }
 @media (max-width: 700px) {
-  :global(html:has(.knowledge-base-layout)), :global(body:has(.knowledge-base-layout)), :global(html:has(.downloads-layout)), :global(body:has(.downloads-layout)), :global(html:has(.project-create-layout)), :global(body:has(.project-create-layout)) { min-width: 0; }
-  .knowledge-base-layout, .daily-tasks-layout, .downloads-layout, .agent-workbench-layout, .project-create-layout, .order-list-layout { grid-template-columns: minmax(0, 1fr); height: 100dvh; }
-  .knowledge-base-layout > .project-navigation, .daily-tasks-layout > .project-navigation, .downloads-layout > .project-navigation, .agent-workbench-layout > .project-navigation, .project-create-layout > .project-navigation, .order-list-layout > .project-navigation { display: none; }
+  :global(html:has(.transport-layout)), :global(body:has(.transport-layout)) { min-width: 0; }
+  :global(html:has(.knowledge-base-layout)), :global(body:has(.knowledge-base-layout)), :global(html:has(.project-create-layout)), :global(body:has(.project-create-layout)) { min-width: 0; }
+  .grid {grid-template-columns:minmax(0,1fr);height:100dvh;}
+  .project-navigation{display:none;}
+  .knowledge-base-layout, .daily-tasks-layout, .agent-workbench-layout, .project-create-layout { grid-template-columns: minmax(0, 1fr); height: 100dvh; }
+  .knowledge-base-layout > .project-navigation, .daily-tasks-layout > .project-navigation, .agent-workbench-layout > .project-navigation, .project-create-layout > .project-navigation { display: none; }
 }
 </style>

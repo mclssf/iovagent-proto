@@ -10,8 +10,6 @@ import { agentWorkData, quickPrompts, rightPanelTabs } from '@/pinia/agentWork';
 import { useAgentDailyTasks } from '@/pinia/agentDailyTasks';
 import { convertGpsCoordinates, loadAMap, searchDrivingRoute, type AMapCoordinate } from '@/utils/amap';
 import { taskRunLabels } from '../dailyTasks';
-import { readTaskAttachments, isTaskExcel } from '../ordinaryTasks';
-import { ElMessage } from 'element-plus';
 
 import { getRiskOrders, badgeToneClass } from '../utils';
 import { strokeIconPaths } from '../strokeIconPaths';
@@ -19,14 +17,10 @@ import { useAgentWorkNav } from '../useAgentWorkNav';
 import WaybillImportDialog from '../component/waybillImport.dialog.vue';
 import AnalysisReportView from './analysisReport.view.vue';
 import ProjectMonitors from '../component/projectMonitors.comp.vue';
-import ConversationBoundary from '../component/conversationBoundary.comp.vue';
-import PredictionReport from '../component/predictionReport.comp.vue';
-import { hasVehiclePredictionIntent } from '../vehiclePredictionSkill';
 import '../agentWorkspace.css';
 
 const store = agentWorkData();
 const dailyTasks = useAgentDailyTasks();
-const hasTaskRail = computed(() => store.workspaceMode === 'project' || dailyTasks.tasks.some(task => !task.projectId && ['ready', 'running', 'stopping'].includes(task.runs[0]?.status ?? '')));
 const ordinaryTask = (id: string) => dailyTasks.tasks.find((task) => task.id === id);
 function openOrdinaryTask(id: string) {
   const task = ordinaryTask(id);
@@ -159,8 +153,6 @@ const modelSelectRef = ref<HTMLDivElement | null>(null);
 const fileInputRef = ref<HTMLInputElement | null>(null);
 const composerTextareaRef = ref<HTMLTextAreaElement | null>(null);
 const uploadedFiles = ref<File[]>([]);
-const readingAttachments = ref(false);
-let attachmentReadGeneration = 0;
 const isFileDragActive = ref(false);
 const isRightPanelVisible = ref(false);
 const filePickerPurpose = ref<'excel' | 'regular' | 'waybill'>('regular');
@@ -363,31 +355,20 @@ function confirmWaybillImport(payload: { mode: 'create' | 'merge'; projectId: st
   pendingWaybillImport.value = null;
 }
 
-async function sendComposerMessage() {
-  if (readingAttachments.value) return;
+function sendComposerMessage() {
   const text = agentInput.value.trim();
   if (!text && uploadedFiles.value.length === 0) return;
   isFollowingLatest.value = true;
 
   if (uploadedFiles.value.length > 0) {
-    if (text && !hasVehiclePredictionIntent(text) && isDeferredWaybillImportRequest(text, uploadedFiles.value)) {
+    if (text && isDeferredWaybillImportRequest(text, uploadedFiles.value)) {
       startDeferredWaybillImport(text, uploadedFiles.value);
       uploadedFiles.value = [];
       agentInput.value = '';
       return;
     }
     const attachmentText = `附件：${uploadedFiles.value.map((file) => file.name).join('、')}`;
-    const readGeneration = ++attachmentReadGeneration;
-    const context = `${store.workspaceMode}:${store.currentProjectId}:${store.currentConversationId}`;
-    readingAttachments.value = true;
-    try {
-      const files = [...uploadedFiles.value];
-      const excel = await readTaskAttachments(files.filter(isTaskExcel));
-      if (readGeneration !== attachmentReadGeneration || context !== `${store.workspaceMode}:${store.currentProjectId}:${store.currentConversationId}`) return;
-      const attachments = files.map(file => excel.find(item => item.name === file.name && item.size === file.size && item.lastModified === file.lastModified) ?? { name: file.name, size: file.size, type: file.type, lastModified: file.lastModified });
-      await sendAgent(text ? `${text}\n${attachmentText}` : attachmentText, attachments, files);
-    } catch (error) { ElMessage.warning((error as Error).message); return; }
-    finally { readingAttachments.value = false; }
+    sendAgent(text ? `${text}\n${attachmentText}` : attachmentText, uploadedFiles.value);
     uploadedFiles.value = [];
     agentInput.value = '';
     return;
@@ -397,11 +378,6 @@ async function sendComposerMessage() {
 }
 
 function sendQuickPrompt(text: string) {
-  if (store.workspaceMode === 'project' && store.currentProject.quickPrompts?.includes(text)) {
-    agentInput.value = text;
-    nextTick(() => composerTextareaRef.value?.focus());
-    return;
-  }
   isFollowingLatest.value = true;
   sendAgent(text);
 }
@@ -467,7 +443,7 @@ const isDynamicRightPanel = computed(() => isExternalH5Panel.value || isAnalysis
 const isRightPanelRendered = computed(
   () => isRightPanelVisible.value && isDynamicRightPanel.value,
 );
-const visibleQuickPrompts = computed(() => (store.workspaceMode === 'project' ? store.currentProject.quickPrompts : undefined)?.slice(0, 3) ?? quickPrompts.slice(0, 3));
+const visibleQuickPrompts = computed(() => quickPrompts.slice(0, 3));
 
 const trendData = [
   { date: '05-09', count: 8 },
@@ -583,6 +559,7 @@ const eventPanelTimeline: TimelineEvent[] = [
     time: '11:05 - 11:48',
     place: '滁州高速服务区',
     desc: '停车 43 分钟。',
+    rule: '停车时长 43 分钟，未超过 60 分钟阈值；按规则侧记录为低优先级停车提醒。',
     agent: '停车点为高速服务区，轨迹连续，停靠时长符合司机休息场景，判定为低风险合理停车。',
     stopPlace: '高速服务区',
     agentVerdict: '低风险合理停车',
@@ -595,6 +572,7 @@ const eventPanelTimeline: TimelineEvent[] = [
     time: '14:32 - 15:45',
     place: '第三方中转仓',
     desc: '停车 73 分钟，非计划停靠点。',
+    rule: '停车时长 73 分钟 > 阈值 60 分钟，且停靠点不在合同节点内，命中异常停车。',
     agent: '停靠点为第三方中转仓，非合同经停，距离南京仓约 18km，存在倒货、换车或非计划中转风险。',
     stopPlace: '第三方中转仓',
     agentVerdict: '高风险',
@@ -616,7 +594,7 @@ function formatMapDuration(seconds: number) {
 
 function eventCardClass(event: TimelineEvent) {
   if (event.type === 'risk') return 'border-purple-200 bg-purple-50';
-  if (event.type === 'stop' && event.agentTone === 'green') return 'border-emerald-200 bg-emerald-50';
+  if (event.type === 'stop' && store.detailView === 'agent' && event.agentTone === 'green') return 'border-emerald-200 bg-emerald-50';
   if (event.type === 'stop') return 'border-red-200 bg-red-50';
   return 'border-[#deded9] bg-white';
 }
@@ -713,7 +691,7 @@ async function initEventPanelMap() {
     const riskPoints = await convertGpsCoordinates(amap, [[118.52, 32.103], [118.68, 32.071]]);
     panelMapInstance = new amap.Map(panelMapRef.value, {
       center: [118.2, 32.02],
-      mapStyle: 'amap://styles/macaron',
+      mapStyle: 'amap://styles/whitesmoke',
       viewMode: '2D',
       zoom: 9,
     });
@@ -807,7 +785,6 @@ watch(isRightPanelVisible, (visible) => {
 });
 
 onBeforeUnmount(() => {
-  attachmentReadGeneration++;
   document.removeEventListener('click', closeComposerMenusOnOutside);
   document.removeEventListener('keydown', closeTaskCardOnEscape);
   conversationResizeObserver?.disconnect();
@@ -817,7 +794,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="agent-workspace" :class="{ 'has-h5': isRightPanelRendered }">
-    <div class="agent-conversation-pane" :class="{ 'has-project': hasTaskRail }">
+    <div class="agent-conversation-pane" :class="{ 'has-project': store.workspaceMode === 'project' }">
       <div class="agent-workspace-header flex h-12 shrink-0 items-center justify-between gap-4 border-b border-[#eeeeec] bg-[#fcfcfc] px-4">
         <div class="flex min-w-0 items-center gap-2.5">
           <div class="flex h-7 w-7 items-center justify-center rounded-md bg-[#f2f2ef] text-slate-700">
@@ -828,9 +805,8 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="flex shrink-0 items-center gap-2">
-        <button v-if="store.workspaceMode === 'project'" type="button" class="inline-flex items-center gap-1.5 rounded-md border border-[#deded9] bg-[#f7f7f5] px-2.5 py-1.5 text-xs text-slate-700 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40" :disabled="store.isChatOutputBusy || !store.activeChatContext.length" aria-label="开始新对话" title="保留历史消息，后续提问不带入此前聊天记录" @click="store.splitProjectConversation()"><Icon :svg="strokeIconPaths.edit" :size="15" /><span class="hidden md:inline">开始新对话</span></button>
-        <button v-if="hasTaskRail" ref="taskToggleRef" type="button" class="agent-task-toggle" aria-label="任务执行" title="任务执行" :aria-expanded="isTaskCardOpen" aria-controls="project-task-card" @click="isTaskCardOpen = !isTaskCardOpen">
-          <Icon :svg="strokeIconPaths.file" :size="15" /><span>任务执行</span>
+        <button v-if="store.workspaceMode === 'project'" ref="taskToggleRef" type="button" class="agent-task-toggle" aria-label="持续任务" title="持续任务" :aria-expanded="isTaskCardOpen" aria-controls="project-task-card" @click="isTaskCardOpen = !isTaskCardOpen">
+          <Icon :svg="strokeIconPaths.alarmClock" :size="15" /><span>持续任务</span>
         </button>
         <button
           v-if="isDynamicRightPanel"
@@ -874,9 +850,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <div v-for="(m, i) in agentMessages" :key="i" class="agent-message-row flex" :class="m.role === 'user' ? 'justify-end' : 'justify-start'">
-            <ConversationBoundary v-if="m.sessionDivider" :created-at="m.sessionDivider.createdAt" />
             <div
-              v-else
               class="agent-message rounded-md text-sm leading-6"
               :class="[
                 m.role === 'user' ? 'is-user bg-slate-900 px-4 py-3 text-white' : m.title ? 'is-agent border border-[#deded9] bg-white px-4 py-3 text-slate-700' : 'is-agent text-slate-700',
@@ -901,8 +875,7 @@ onBeforeUnmount(() => {
               <div v-if="m.text" class="mb-3 rounded-md bg-[#f7f7f5] px-3 py-2 text-xs leading-5 text-slate-500">
                 {{ m.text }}
               </div>
-              <PredictionReport v-if="m.predictionReport || m.predictionRows?.length || m.verificationRows?.length" :m="m" />
-              <div v-if="m.steps?.length && !m.predictionReport" class="divide-y divide-[#ededea] rounded-md border border-[#deded9] bg-white">
+              <div v-if="m.steps?.length" class="divide-y divide-[#ededea] rounded-md border border-[#deded9] bg-white">
                 <template v-for="(step, stepIndex) in m.steps" :key="step.title">
                   <div
                     v-if="!m.progressMode || progressStepState(m, stepIndex) !== 'pending'"
@@ -935,7 +908,7 @@ onBeforeUnmount(() => {
                   </div>
                 </template>
               </div>
-              <div v-if="m.result && !m.predictionReport" class="mt-3 whitespace-pre-line rounded-md bg-blue-50 px-3 py-2 text-xs font-medium leading-5 text-blue-700">
+              <div v-if="m.result" class="mt-3 whitespace-pre-line rounded-md bg-blue-50 px-3 py-2 text-xs font-medium leading-5 text-blue-700">
                 {{ m.result }}
               </div>
               <a
@@ -954,7 +927,7 @@ onBeforeUnmount(() => {
                 <Icon :svg="strokeIconPaths.chevron" :size="16" svg-class="shrink-0 text-blue-700" />
               </a>
               <a
-                v-if="m.file && !m.predictionReport"
+                v-if="m.file"
                 class="mt-3 flex w-full items-center gap-3 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-left transition hover:border-emerald-300 hover:bg-emerald-100/70"
                 :download="m.file.name"
                 :href="m.file.url"
@@ -971,9 +944,8 @@ onBeforeUnmount(() => {
               </a>
             </template>
             <template v-else>
-              <span class="whitespace-pre-line">{{ m.role==='user' && /^(确认更新|取消更新) UPDATE-/.test(m.text) ? (m.text.startsWith('确认')?'确认更新运单状态':'取消本次状态更新') : m.text }}</span>
+              <span class="whitespace-pre-line">{{ m.text }}</span>
             </template>
-              <div v-if="m.orderAction" class="mt-3 flex items-center gap-3 border-t border-slate-200 pt-3"><template v-if="m.orderAction.status==='pending'"><button class="rounded-md bg-slate-900 px-3 py-1.5 text-xs text-white" @click="sendAgent('确认更新 '+m.orderAction.id)">确认更新</button><button class="rounded-md border border-slate-300 px-3 py-1.5 text-xs" @click="sendAgent('取消更新 '+m.orderAction.id)">取消</button></template><span v-else class="text-xs text-slate-500">{{ {done:'已保存',canceled:'已取消',failed:'未保存'}[m.orderAction.status] }}</span></div>
             <button v-if="m.dailyTaskId" type="button" class="agent-ordinary-task" :disabled="!ordinaryTask(m.dailyTaskId)" :aria-label="`查看普通任务 ${ordinaryTask(m.dailyTaskId)?.name ?? '已删除'}`" @click="openOrdinaryTask(m.dailyTaskId)">
               <Icon :svg="strokeIconPaths.file" :size="18" />
               <span><strong>{{ ordinaryTask(m.dailyTaskId)?.name ?? '任务已删除' }}</strong><small>普通任务 · {{ ordinaryTask(m.dailyTaskId)?.runs[0] ? taskRunLabels[ordinaryTask(m.dailyTaskId)!.runs[0]!.status] : '不可用' }}</small></span>
@@ -1070,7 +1042,7 @@ onBeforeUnmount(() => {
                     role="combobox"
                     aria-haspopup="listbox"
                     :aria-expanded="isModelSelectOpen"
-                    class="flex h-8 max-w-[190px] items-center justify-between gap-2 rounded-full px-3 text-sm text-slate-800 transition hover:bg-[#f3f3f1]"
+                    class="flex h-8 max-w-[190px] items-center justify-between gap-2 rounded-full px-2.5 text-sm text-slate-800 transition hover:bg-[#f3f3f1]"
                     @click.stop="isModelSelectOpen = !isModelSelectOpen"
                   >
                     <span class="flex min-w-0 items-center gap-2">
@@ -1113,19 +1085,17 @@ onBeforeUnmount(() => {
                 type="button"
                 class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white shadow-sm transition hover:bg-slate-800"
                 aria-label="发送"
-                :disabled="readingAttachments"
-                :aria-busy="readingAttachments"
                 @click="sendComposerMessage"
               >
-                <Icon :svg="readingAttachments ? strokeIconPaths.refresh : strokeIconPaths.arrowUp" :size="18" :svg-class="readingAttachments ? 'animate-spin' : ''" />
+                <Icon :svg="strokeIconPaths.arrowUp" :size="18" />
               </button>
             </div>
           </div>
         </div>
       </div>
       </div>
-      <aside v-if="hasTaskRail" id="project-task-card" ref="taskRailRef" class="agent-task-rail" :class="{ 'is-open': isTaskCardOpen }" aria-label="任务执行">
-        <ProjectMonitors :key="store.workspaceMode + store.currentProjectId" :project-id="store.workspaceMode === 'project' ? store.currentProjectId : ''" />
+      <aside v-if="store.workspaceMode === 'project'" id="project-task-card" ref="taskRailRef" class="agent-task-rail" :class="{ 'is-open': isTaskCardOpen }" aria-label="项目持续任务">
+        <ProjectMonitors :key="store.currentProjectId" :project-id="store.currentProjectId" />
       </aside>
       </div>
     </div>
@@ -1269,7 +1239,22 @@ onBeforeUnmount(() => {
               </button>
             </div>
             <div class="m-4 flex rounded-md bg-[#f2f2ef] p-1 text-xs">
-              <div class="flex-1 rounded-md bg-white px-3 py-2 text-center">智能体研判</div>
+              <button
+                type="button"
+                class="flex-1 rounded-md px-3 py-2"
+                :class="store.detailView === 'agent' ? 'bg-white' : 'text-slate-500'"
+                @click="store.detailView = 'agent'"
+              >
+                智能体判断
+              </button>
+              <button
+                type="button"
+                class="flex-1 rounded-md px-3 py-2"
+                :class="store.detailView === 'rule' ? 'bg-white' : 'text-slate-500'"
+                @click="store.detailView = 'rule'"
+              >
+                规则判断
+              </button>
             </div>
             <div class="space-y-3 px-4 pb-4">
               <div v-for="e in eventPanelVisibleTimeline" :key="e.id" class="rounded-md border p-3" :class="eventCardClass(e)">
@@ -1281,22 +1266,22 @@ onBeforeUnmount(() => {
                     {{ e.time }}
                   </div>
                 </div>
-                <div v-if="e.type !== 'stop'" class="mt-1 text-xs text-slate-500">
+                <div v-if="e.type !== 'stop' || store.detailView === 'rule'" class="mt-1 text-xs text-slate-500">
                   {{ e.place }}
                 </div>
                 <div v-if="e.type !== 'stop'" class="mt-2 text-sm text-slate-600">
                   {{ e.desc }}
                 </div>
-                <div v-if="e.type === 'stop'" class="mt-3 flex flex-wrap gap-2">
-                  <span v-if="e.stopPlace" class="inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium" :class="badgeToneClass('blue')">
+                <div v-if="e.type === 'stop' && store.detailView === 'agent'" class="mt-3 flex flex-wrap gap-2">
+                  <span class="inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium" :class="badgeToneClass('blue')">
                     停靠地点：{{ e.stopPlace }}
                   </span>
                   <span class="inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium" :class="badgeToneClass(e.agentTone ?? 'gray')">
                     {{ e.agentVerdict }}
                   </span>
                 </div>
-                <div v-if="e.type === 'stop' && e.agent" class="mt-3 rounded-md bg-white p-3 text-xs leading-5 text-slate-700">
-                  {{ e.agent }}
+                <div v-if="e.type === 'stop' && e.rule && e.agent" class="mt-3 rounded-md bg-white p-3 text-xs leading-5 text-slate-700">
+                  {{ store.detailView === 'rule' ? e.rule : e.agent }}
                 </div>
               </div>
             </div>

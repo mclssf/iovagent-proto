@@ -13,6 +13,18 @@ function createAmapConfigScript(env: Record<string, string>) {
   })};\n`;
 }
 
+function pageReferer(headers: { host?: string; origin?: string; referer?: string; 'x-forwarded-host'?: string | string[] }) {
+  const source = headers.referer || headers.origin;
+  const host = headers['x-forwarded-host'] || headers.host;
+  if (!source || !host || Array.isArray(host)) return undefined;
+  try {
+    const page = new URL(source);
+    return page.host === host ? `${page.origin}/` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function proxyAmapRequest(requestUrl: string, securityCode: string, referer?: string) {
   const parsed = new URL(requestUrl, 'http://localhost');
   const upstreamPath = parsed.pathname.replace(/^\/_AMapService\/?/, '');
@@ -44,7 +56,7 @@ function amapIntegration(env: Record<string, string>): Plugin {
           return;
         }
         try {
-          const upstream = await proxyAmapRequest(request.url, env.AMAP_SECURITY_CODE, request.headers.referer);
+          const upstream = await proxyAmapRequest(request.url, env.AMAP_SECURITY_CODE, pageReferer(request.headers));
           response.statusCode = upstream.status;
           const contentType = upstream.headers.get('content-type');
           const cacheControl = upstream.headers.get('cache-control');
@@ -109,9 +121,6 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: 'dist',
       emptyOutDir: true,
-      rollupOptions: {
-        output: { manualChunks: { spreadsheet: ['xlsx', 'fflate'] } },
-      },
     },
   };
 });

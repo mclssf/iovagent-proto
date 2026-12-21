@@ -1,72 +1,3 @@
-export type P1SkillId = 'p1-status' | 'p1-parking' | 'p1-offline' | 'p1-deviation' | 'p1-late' | 'p1-weather' | 'p1-highway' | 'p1-transfer';
-export type P1State = 'pending' | 'loading' | 'in_transit' | 'arrived' | 'completed';
-export type P1EventType = 'fence' | 'parking' | 'offline' | 'deviation' | 'weather' | 'highway' | 'transfer';
-export type RouteStrategy = '更多人选择' | '时间优先' | '距离最短';
-export interface OrderNetwork { status: 'registered' | 'unregistered' | 'unknown'; checkedAt: number; source: string; reason: string; monitoringBlocked?: boolean }
-export interface OrderRoutePlan { id: string; strategy: RouteStrategy; plannedAt: number; status: 'ready' | 'failed'; reason: string; source: 'mock'; version: number; stopIds?: string[] }
-export interface P1AssessmentConfig {enabled:boolean;radiusMeters:number;filterRule:string}
-export interface P1PoiEvidence {source:'mock';pois:{name:string;category:string;distanceMeters:number;inside:boolean}[];normalActivityConfirmed?:boolean;durationMatches?:boolean;dangerousLocation?:boolean;signalRecovered?:boolean;trackContinuous?:boolean}
-export interface P1Config {
- pausedSkillIds?: P1SkillId[];
- assessments:{parking:P1AssessmentConfig;offline:P1AssessmentConfig};
- resumeSettings?:{statusUpdates?:Exclude<P1State,'pending'>[];lateDeparture?:boolean;lateArrival?:boolean};
- version:number; selectedSkills:P1SkillId[];weather:{enabled:boolean};
- deviation:{enabled:boolean;radiusMeters:number;repeatMinutes:number;routeStrategy?:RouteStrategy};
- offline:{enabled:boolean;thresholdMinutes:number;repeatMinutes:number};
- parking:{enabled:boolean;thresholdMinutes:number;repeatMinutes:number};
- highway:{enabled:boolean};
- transfer:{enabled:boolean;distanceMeters:number;overlapMinutes:number};
- fenceTargets:('origin'|'destination')[];
- fenceRadii:{origin:number;destination:number};
- missingPass?:{origin:boolean;destination:boolean};
- lateDeparture:{enabled:boolean;graceMinutes:number};lateArrival:{enabled:boolean;graceMinutes:number};
- statusUpdates:Exclude<P1State,'pending'>[];
-}
-export interface P1Place {name:string;lat:number;lon:number;radiusMeters:number;regionCode:string;coordinateSystem?:'gps'|'gcj02'}
-export type P1StopRole = 'loading' | 'unloading';
-export interface P1Stop {
- id:string; sequence:number; role:P1StopRole; place:P1Place; plannedAt?:number;
- enteredAt?:number; exitedAt?:number; status?:'pending'|'loading'|'in_transit'|'arrived'|'completed'; source?:string;
-}
-export interface P1VehicleSegment {
- plate:string; sequence:number; startedAt?:number; endedAt?:number; source?:string; transferFrom?:string; transferTo?:string;
-}
-export interface P1TrackPoint { lat:number; lon:number; at:number; vehiclePlate?:string; speedKmh?:number; onHighway?:boolean; roadName?:string; address?:string }
-export interface P1Correction {at:number;reason:string;before:string;after:string;operator:string}
-export interface P1Order {
- actualTrack?:P1TrackPoint[];
-  stops?:P1Stop[]; vehicleSegments?:P1VehicleSegment[]; loadType?:'整车'|'零担'; dispatchId?:string;
-  customFields?:{label:string;value:string}[]; monitoringOwner?:'waybill'|'dispatch';
- network?:OrderNetwork; billingExempt?:boolean; billingExemptReason?:string; sourceKey?:string; sourceUpdatedAt?:number; routePlan?:OrderRoutePlan;
- id:string;projectId:string;plate:string;plateColor:1|2;driver:string;source:string;
- origin:P1Place;destination:P1Place;plannedDeparture:number|null;plannedArrival:number|null;
- initialization?:{at:number;state:P1State;basis:string};
- milestoneMethods?:Partial<Record<P1State,string>>;corrections?:P1Correction[];
- createdAt:number;state:P1State;enteredAt?:number;departedAt?:number;arrivedAt?:number;completedAt?:number;monitorStartAt?:number;estimatedTransportMinutes?:number;
- weatherRequestedAt?:number;weatherEffectiveAt?:number;weatherActiveLogged?:boolean;
- expiresAt:number;activateAt:number;config:P1Config;
- providerMode:'mock'|'whitepaper';
- session:'subscribing'|'active'|'paused'|'stopped'|'cleanup_pending';endReason:string;
- cleanupWillFail:boolean;cleanupAttempts:number;subscriptionRevision:number;deviationBlocked:boolean;
-}
-export interface P1Event {
- detectionSource?:'historical'|'incremental'|'external';
- routePlanId?:string; routeStrategy?:RouteStrategy; stopId?:string; stopRole?:P1StopRole; plannedAt?:number;
-  vehiclePlate?:string; fromPlate?:string; toPlate?:string;
- position?: { lat:number;lon:number };
- poiEvidence?:P1PoiEvidence;assessment?:{verdict:'reasonable'|'review';reason:string;radiusMeters:number;rule:string;pois:P1PoiEvidence['pois'];source:'mock'};
- id:string;orderId:string;projectId:string;type:P1EventType;phase:'started'|'recovered'|'enter'|'exit';
- occurredAt:number;receivedAt:number;address:string;durationMinutes:number;distanceMeters:number;
- weatherType?:string;message?:string;sourceMessageId?:string;
- originalResult?:string;corrections?:P1Correction[];target?:'origin'|'destination';result:string;taskIds:P1SkillId[];configVersion:number;
-}
-export interface P1Anomaly {
- id:string;orderId:string;kind:'超时停车'|'在途离线'|'线路偏离'|'晚发'|'晚到'|'恶劣天气'|'未经过起始地'|'未经过目的地'; stopId?: string;
- status:'active'|'recovered'|'corrected';firstAt:number;lastAt:number;nextReminderAt:number;
- originalReason?:string;corrections?:P1Correction[];repeatCount:number;reason:string;deadlineAt?:number;eventId?:string;configVersion:number;taskId:P1SkillId;
-}
-export interface P1Log {id:string;projectId:string;orderId:string;taskId:P1SkillId;at:number;kind:'开始'|'基础事件'|'结果'|'提醒'|'恢复'|'结束'|'配置'|'失败';text:string}
-
 export interface Project {
   id: string;
   name: string;
@@ -79,8 +10,6 @@ export interface Project {
   keyword: string;
   statusFilter: string;
   skillIds?: string[];
-  authorizedDataSkillIds?: string[];
-  quickPrompts?: string[];
   mailbox?: ProjectMailbox;
 }
 
@@ -121,13 +50,14 @@ export type PageId =
   | 'cargoQuotes'
   | 'privateCapacity'
   | 'dailyTasks'
+  | 'dispatches'
   | 'detail'
   | 'downloads'
   | 'knowledgeBase'
   | 'knowledgeBaseEmpty'
   | 'longTasks'
+  | 'events'
   | 'orders'
-  | 'dispatches'
   | 'projectCreate'
   | 'projects'
   | 'risk';
@@ -248,11 +178,8 @@ export interface PrivateCapacity {
 }
 
 export interface Order {
-  riskTags?: string[];
-  billingExempt?: boolean;
-  monitoringId?: string;
-  sourceFields?: { label: string; value: string }[];
   id: string;
+  unregisteredPlates?: string[];
   plate: string;
   driver: string;
   carrier: string;
@@ -265,30 +192,6 @@ export interface Order {
   startTime: string;
   updated: string;
   eta: string;
-  loadType?: '整车' | '零担';
-  dispatchId?: string;
-  stops?: P1Stop[];
-  vehicleSegments?: P1VehicleSegment[];
-  customFields?: { label: string; value: string }[];
-  monitoringOwner?: 'waybill' | 'dispatch';
-  dispatch?: {
-    id: string;
-    customer: string;
-    status: string;
-    risk: string;
-    plannedStart: string;
-    plannedEnd: string;
-    plate: string;
-    driver: string;
-    carrier: string;
-    upstreamOrderId?: string;
-    externalSystemId?: string;
-    cargo?: string;
-    pieces?: number;
-    weightKg?: string;
-    volumeM3?: string;
-    customFields?: { label: string; value: string }[];
-  };
 }
 
 export interface TimelineEvent {
@@ -298,44 +201,39 @@ export interface TimelineEvent {
   time: string;
   place: string;
   desc: string;
+  rule?: string;
   agent?: string;
   stopPlace?: string;
   agentVerdict?: string;
   agentTone?: Tone;
-  eventType?: P1EventType;
-  riskLevel?: '高风险' | '低风险' | '无风险';
-  vehiclePlate?: string;
-  stopId?: string;
-  rawEventId?: string;
-  stage?: 'loading' | 'in_transit' | 'arrived';
-  mapCoordinate?: [number, number];
-  routePercent?: number;
-  plannedAt?: string;
+}
+
+export type TransportStageId = 'created' | 'loading' | 'inTransit' | 'arrived' | 'completed';
+
+export interface TransportMilestoneUpdate {
+  time: string;
+  method: '手动更新';
+}
+
+export interface TransportMilestoneChange extends TransportMilestoneUpdate {
+  stage: Exclude<TransportStageId, 'created'>;
+  previousTime: string;
+  updatedAt: string;
+}
+
+export interface TransportDetailEvent {
+  id: string;
+  orderId: string;
+  stage: TransportStageId;
+  at: string;
+  label: string;
+  risk: '高风险' | '低风险';
+  parameters?: string;
+  basis?: string;
+  abnormal: boolean;
 }
 
 export interface ChatMessage {
-  orderQueryId?: string;
-  orderAction?: { id: string; projectId: string; orderId: string; plate: string; before: P1State; target: P1State; at: number; fingerprint: string; expiresAt: number; status: 'pending' | 'done' | 'canceled' | 'failed' };
-  verificationRows?: { row: string; sourceIndex?: number; order: string; plate: string; color: string; start: string; end: string; startPosition: string; endPosition: string; conclusion: string; hint: string }[];
-  pendingPredictionPrompt?: string;
-  predictionReport?: {
-    kind?: 'waybill' | 'stop-risk';
-    overview?: { label: string; count: number; percent: string }[];
-    riskDistribution?: { label: string; count: number; note: string }[];
-    introduction?: string;
-    taskProgress?: { title: string; text: string }[];
-    exportSummary: string;
-    boundaries: { label: string; text: string }[];
-    summary: { label: string; value: string }[];
-    fields: { label: string; header: string; note: string }[];
-    statistics: { label: string; value: string }[];
-    judgments: string[];
-    analyses: { title: string; points: string[]; groups?: { label: string; status?: string; items: string[] }[] }[];
-  };
-  streaming?: boolean;
-  predictionRows?: { row: string; plate: string; status: string; start: string; end: string; startText: string; endText: string; startLocation: string; endLocation: string; hint: string; order?: string; sourceStartTime?: string; coordinate?: string; stopTime?: string; stopEndTime?: string; parkingDistance?: string; endCoordinate?: string; endStopTime?: string }[];
-  completedAt?: number;
-  sessionDivider?: { reason: 'manual' | 'automatic'; createdAt: number };
   role: 'agent' | 'user';
   text: string;
   title?: string;
@@ -426,3 +324,223 @@ export interface EmailOrderResult {
   };
   reply: { subject: string; body: string; sentAt?: number };
 }
+
+export type TransportScenario = '一装一卸' | '一装多卸' | '多装一卸' | '多装多卸' | '必经点' | '倒短' | '换车中转' | '循环单' | '后补单';
+export interface TransportNode {
+  id: string;
+  name: string;
+  role: '装货' | '卸货' | '必经' | '建议' | '限制';
+  lat: number;
+  lon: number;
+  planned: string;
+  arrived?: string;
+  started?: string;
+  finished?: string;
+  departed?: string;
+  status: '待执行' | '执行中' | '已完成';
+}
+export interface TransportFact {
+ historical?:boolean;
+ poiEvidence?:P1PoiEvidence;poiAssessment?:P1Event['assessment'];retired?:boolean;
+  monitorType?:'late_departure'|'late_arrival'|'missing_origin'|'missing_destination'|'weather'|'stage_timeout'|'node_timeout';sourceMessageId?:string;weatherType?:string;reminderCount?:number;nextReminderAt?:number;corrected?:boolean;correctionReason?:string;statusChangedTo?:P1State;
+  id: string;
+  kind: string;
+  place: string;
+  time: string;
+  duration: number;
+  verdict: '待研判' | '合理' | '异常' | '待复核' | '预警';
+  evidence: string;
+  reason: string;
+  disposition: '待处理' | '处理中' | '已结案';
+  revision: number;
+  history?: { revision: number; verdict: string; reason: string; policyVersion: number }[];
+  nodeId?: string;
+  assessment?: EventAssessment;
+  category?: ListenerCategory;
+  movement?: '进入' | '离开';
+  deviationMeters?: number;
+  systemAction?: '发车' | '到达' | '信息调整';
+  lat?: number;
+  lon?: number;
+  taskNames?: string[];
+  taskSnapshots?: { id: string; name: string; prompt: string; result: string }[];
+  listenerVersion?: number;
+}
+export interface TransportWaybill {
+ preparation?:import('@/views/TransportV2/preparation').PreparationRun;
+ preparationHistory?:import('@/views/TransportV2/preparation').PreparationRun[];
+ monitoringSession?:{createdAt:number;expiresAt:number;weatherRequestedAt?:number;weatherEffectiveAt?:number;stoppedAt?:number;endReason?:string;listeners?:import('@/views/TransportV2/preparation').PreparationRun['listeners'];configVersion?:number};
+  id: string;
+  projectId: string;
+  scenario: TransportScenario;
+  plate: string;
+  source: string;
+  recordedAt: string;
+  actualStart: string;
+  phase: '未开始' | '执行中' | '已结束' | '待核验';
+  initialized: boolean;
+  history: string;
+  monitor: '运行中' | '已暂停' | '已结束' | '失败';
+  coverage: string;
+  nodes: TransportNode[];
+  facts: TransportFact[];
+  legs: { id: string; name: string; plate: string; status: string }[];
+  parentId?: string;
+  cycleIndex?: number;
+  cycleLimit?: number;
+  cycleEnd?: string;
+  nextOrderId?: string;
+  stageStates?: TransportStage[];
+  proposals: { id: string; title: string; original: string; inferred: string; evidence: string; accepted: boolean }[];
+}
+export interface TransportPolicy {
+ monitoring?:P1Config;
+  version: number;
+  parkingMinutes: number;
+  gapMinutes: number;
+  intervalMinutes: number;
+  historyHours: number;
+  maxListenHours: number;
+  unloadNodeTimeoutEnabled: boolean;
+  unloadNodeTimeoutMinutes: number;
+  loadNodeTimeoutEnabled: boolean;
+  loadNodeTimeoutMinutes: number;
+  loadStageTimeoutEnabled: boolean;
+  loadStageTimeoutMinutes: number;
+  unloadStageTimeoutEnabled: boolean;
+  unloadStageTimeoutMinutes: number;
+  transportStageTimeoutEnabled: boolean;
+  transportStageTimeoutMinutes: number;
+  routePreference: '距离优先' | '时间优先' | '更多人选择';
+  strictOrder: boolean;
+  orderedLoading: boolean;
+  orderedUnloading: boolean;
+  confirmNotification: boolean;
+  loadingMode: '一装一卸' | '一装多卸' | '多装一卸' | '多装多卸';
+  requiredVia: boolean;
+  parkingExcludeWhitelist: boolean;
+  parkingSuggestNotify: boolean;
+  parkingRangeMeters: number;
+  offlineExcludePoi: boolean;
+  offlineExcludeKeywords: string;
+  offlineRangeMeters: number;
+  shunting: boolean;
+  cycle: boolean;
+  operationMinutes: number;
+  notificationRecipient: string;
+  departureMinutes: number;
+  transportMinutes: number;
+  arrivalMinutes: number;
+  listeners?: EventListeners;
+}
+
+export interface ProjectOverviewVersion {
+  version: number;
+  description: string;
+  source: '初始版本' | '自然语言确认' | '手动修改' | '历史应用';
+  policy?: TransportPolicy;
+  summary: string;
+  savedAt: string;
+}
+export interface TransportConfigProposal {
+  id: string;
+  scope: '客户默认' | '项目';
+  targetId: string;
+  baseVersion: number;
+  draft: TransportPolicy;
+  summary: string;
+  status: '待确认' | '已保存' | '已取消';
+}
+export interface TransportStage {
+  id: 'departure' | 'transport' | 'arrival';
+  name: '发车' | '运输' | '到达';
+  status: '未开始' | '进行中' | '已完成' | '待核验';
+  start: string;
+  end: string;
+  minutes: number | null;
+  limit: number;
+  judgment: string;
+  nodeIds: string[];
+}
+
+export type PoiCategory = '装货地' | '卸货地' | '必经点' | '建议途经点' | '限制点' | '白名单';
+export interface CustomerPoi {
+  id: string;
+  customerId: string;
+  name: string;
+  alias: string;
+  address: string;
+  lat: number;
+  lon: number;
+  type: string;
+  radius: number;
+  count: number;
+  categories: PoiCategory[];
+}
+
+export interface EventAssessment {
+  previousPolicyVersion?: number;
+  status: '研判中' | '已完成' | '已中止';
+  step: number;
+  steps: string[];
+  policyVersion: number;
+  policy: TransportPolicy;
+  error?: string;
+}
+
+export type ListenerCategory = '停车' | '围栏' | '离线' | '轨迹偏移' | '客户系统' | '天气';
+export interface EventListeners {
+  parking: { enabled: boolean; minutes: number; locationCheck: boolean; whitelist: boolean; rangeMeters: number };
+  offline: { enabled: boolean; minutes: number; locationCheck: boolean; whitelist: boolean; rangeMeters: number };
+  fence: { enabled: boolean; roles: TransportNode['role'][] };
+  deviation: { enabled: boolean; meters: number };
+  system: { enabled: boolean; actions: ('发车' | '到达' | '信息调整')[] };
+}
+
+export type P1SkillId = 'p1-status' | 'p1-parking' | 'p1-offline' | 'p1-deviation' | 'p1-late' | 'p1-weather' | 'p1-transfer' | 'p1-highway';
+export type P1State = 'pending' | 'loading' | 'in_transit' | 'arrived' | 'completed';
+export type P1EventType = 'fence' | 'parking' | 'offline' | 'deviation' | 'weather';
+export interface P1AssessmentConfig {enabled:boolean;radiusMeters:number;filterRule:string}
+export interface P1PoiEvidence {source:'mock';pois:{name:string;category:string;distanceMeters:number;inside:boolean}[];normalActivityConfirmed?:boolean;durationMatches?:boolean;dangerousLocation?:boolean;signalRecovered?:boolean;trackContinuous?:boolean}
+export type StageRuleKey='loadNode'|'unloadNode'|'loadStage'|'unloadStage'|'transportStage';
+export interface P1Config {
+ fenceRadii?:{origin:number;destination:number};
+ stageRules?:Record<StageRuleKey,{enabled:boolean;minutes:number}>;
+ resumeStageRules?:Record<StageRuleKey,{enabled:boolean;minutes:number}>;
+ assessments:{parking:P1AssessmentConfig;offline:P1AssessmentConfig};
+ resumeSettings?:{statusUpdates?:Exclude<P1State,'pending'>[];lateDeparture?:boolean;lateArrival?:boolean};
+ version:number; selectedSkills:P1SkillId[];weather:{enabled:boolean};
+ deviation:{enabled:boolean;radiusMeters:number;repeatMinutes:number};
+ offline:{enabled:boolean;thresholdMinutes:number;repeatMinutes:number};
+ parking:{enabled:boolean;thresholdMinutes:number;repeatMinutes:number;transferDetection?:{enabled:boolean;distanceMeters:number;overlapMinutes:number}};
+ fenceTargets:('origin'|'destination')[];
+ passageChecks?:{origin:boolean;destination:boolean};
+ lateDeparture:{enabled:boolean;graceMinutes:number};lateArrival:{enabled:boolean;graceMinutes:number};
+ statusUpdates:Exclude<P1State,'pending'>[];
+}
+export interface P1Place {name:string;lat:number;lon:number;radiusMeters:number;regionCode:string}
+export interface P1Correction {at:number;reason:string;before:string;after:string;operator:string}
+export interface P1Order {
+ id:string;projectId:string;plate:string;plateColor:1|2;driver:string;source:string;
+ origin:P1Place;destination:P1Place;plannedDeparture:number|null;plannedArrival:number|null;
+ milestoneMethods?:Partial<Record<P1State,string>>;corrections?:P1Correction[];
+ createdAt:number;state:P1State;enteredAt?:number;departedAt?:number;arrivedAt?:number;completedAt?:number;
+ weatherRequestedAt?:number;weatherEffectiveAt?:number;weatherActiveLogged?:boolean;
+ expiresAt:number;activateAt:number;config:P1Config;
+ providerMode:'mock'|'whitepaper';
+ session:'subscribing'|'active'|'paused'|'stopped'|'cleanup_pending';endReason:string;
+ cleanupWillFail:boolean;cleanupAttempts:number;subscriptionRevision:number;deviationBlocked:boolean;
+}
+export interface P1Event {
+ poiEvidence?:P1PoiEvidence;assessment?:{verdict:'reasonable'|'review';reason:string;radiusMeters:number;rule:string;pois:P1PoiEvidence['pois'];source:'mock'};
+ id:string;orderId:string;projectId:string;type:P1EventType;phase:'started'|'recovered'|'enter'|'exit';
+ occurredAt:number;receivedAt:number;address:string;durationMinutes:number;distanceMeters:number;
+ weatherType?:string;message?:string;sourceMessageId?:string;
+ originalResult?:string;corrections?:P1Correction[];target?:'origin'|'destination';result:string;taskIds:P1SkillId[];configVersion:number;
+}
+export interface P1Anomaly {
+ id:string;orderId:string;kind:'超时停车'|'在途离线'|'线路偏离'|'晚发'|'晚到'|'恶劣天气';
+ status:'active'|'recovered'|'corrected';firstAt:number;lastAt:number;nextReminderAt:number;
+ originalReason?:string;corrections?:P1Correction[];repeatCount:number;reason:string;deadlineAt?:number;eventId?:string;configVersion:number;taskId:P1SkillId;
+}
+export interface P1Log {id:string;projectId:string;orderId:string;taskId:P1SkillId;at:number;kind:'开始'|'基础事件'|'结果'|'提醒'|'恢复'|'结束'|'配置'|'失败';text:string}

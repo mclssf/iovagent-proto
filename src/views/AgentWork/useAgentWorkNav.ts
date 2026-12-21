@@ -6,14 +6,17 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 
 import { agentWorkData } from '@/pinia/agentWork';
+import { dispatchForWaybill } from '@/views/Dispatch/dispatchScenarios';
+import { useMonitoringDemo } from '@/views/Dispatch/monitoringDemo';
 
 /** 与 `router/index` 中子路由 `name` 一致 */
 export const agentWorkRouteName: Record<PageId, string> = {
   agent: 'agent-work-agent',
   longTasks: 'agent-work-long-tasks',
   dailyTasks: 'agent-work-daily-tasks',
-  orders: 'agent-work-orders',
   dispatches: 'agent-work-dispatches',
+  events: 'agent-work-events',
+  orders: 'agent-work-orders',
   risk: 'agent-work-risk',
   detail: 'agent-work-detail',
   cargoSources: 'agent-work-cargo-sources',
@@ -31,6 +34,7 @@ export function useAgentWorkNav() {
   const route = useRoute();
   const router = useRouter();
   const store = agentWorkData();
+  const demo = useMonitoringDemo();
 
   function goPage(page: PageId, query: Record<string, string> = {}) {
     if (page === 'projectCreate') {
@@ -42,7 +46,9 @@ export function useAgentWorkNav() {
 
   function openOrderDetail(order: Order) {
     store.setSelectedOrder(order);
-    return goPage('detail', {orderId:order.id,projectId:store.currentProjectId});
+    const dispatch = demo.dispatches.find(item => item.waybills.some(waybill => waybill.id === order.id)) ?? dispatchForWaybill(order.id);
+    if (dispatch) return router.push({ name: 'agent-work-dispatch-waybill-detail', params: { dispatchId: dispatch.id, waybillId: order.id }, query: { mode: 'transfer' } });
+    return goPage('detail');
   }
 
   function createDownload(scope: string) {
@@ -51,8 +57,8 @@ export function useAgentWorkNav() {
     return goPage('downloads');
   }
 
-  function sendAgent(text?: string, attachments?: TaskAttachment[], sourceFiles?: File[]) {
-    return store.appendAgentExchange(text, goPage, attachments, sourceFiles);
+  function sendAgent(text?: string, attachments?: TaskAttachment[]) {
+    store.appendAgentExchange(text, goPage, attachments);
   }
 
   return { goPage, openOrderDetail, createDownload, sendAgent };

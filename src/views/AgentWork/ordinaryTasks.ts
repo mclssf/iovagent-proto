@@ -1,6 +1,7 @@
+import { browserUuid } from '@/utils/browserUuid';
 import { read, utils, write } from 'xlsx';
 import { strToU8, zipSync } from 'fflate';
-import type { DailyTask, TaskAgentDecision, TaskAttachment, TaskResultFile, TaskRun } from './dailyTasks';
+import type { DailyTask, TaskAgentDecision, TaskAttachment, TaskResultFile, TaskRun } from './ordinaryDailyTasks';
 import { excelParsingSkill, hasHistoryTaskIntent, ordinaryTaskLimits, resolveOrdinarySkill } from './ordinaryTaskSkills';
 import { extractTaskPlates, parseWaybillTimestamp, recordValue } from './taskInput';
 import { evidenceInputError, hasWaybillEvidenceIntent, waybillEvidenceSteps } from './waybillEvidence';
@@ -140,9 +141,9 @@ export function makeOrdinaryRun(task: DailyTask): TaskRun {
   const skill = resolveOrdinarySkill(task.prompt, files.some(isTaskExcel), archive);
   const standardSkill = archive && task.agentDecision && task.agentDecision.historicalIndexes.length < rows ? resolveOrdinarySkill(task.prompt, files.some(isTaskExcel)) : null;
   const skills = [skill, standardSkill].filter((item): item is NonNullable<typeof skill> => Boolean(item));
-  const jobId = `JOB-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+  const jobId = `JOB-${browserUuid().slice(0, 8).toUpperCase()}`;
   return {
-    id: `run-${crypto.randomUUID()}`, startedAt: now, source: task.origin === 'workbench' ? 'workbench' : 'manual',
+    id: `run-${browserUuid()}`, startedAt: now, source: task.origin === 'workbench' ? 'workbench' : 'manual',
     status: 'ready', prompt: task.prompt, toolJobId: jobId, activeStep: 0, nextStepAt: now,
     result: '', executionMode: skill ? 'skill' : 'prompt', skills: skills.map(item => ({ ...item, status: 'loading' })),
     progress: rows ? { total: rows, processed: 0, success: 0, failed: 0 } : undefined,

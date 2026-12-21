@@ -1,8 +1,8 @@
-import type { EmailOrderResult, Order, Project, ProjectMailbox } from './interface';
+import type { EmailOrderResult, Order } from './interface';
 
 export type MonitorId = 'loading' | 'unloading' | 'parking' | 'offline' | 'deviation' | 'fence';
 export type WaybillPhase = '装货前' | '装货开始' | '装货结束' | '行程在途' | '卸货开始' | '卸货结束';
-export type EventType = 'loading-start' | 'loading-end' | 'unloading-start' | 'unloading-end' | 'parking' | 'offline' | 'deviation' | 'fence-enter' | 'fence-exit';
+export type EventType = 'loading-start' | 'loading-end' | 'unloading-start' | 'unloading-end' | 'parking' | 'offline' | 'deviation' | 'fence-enter' | 'fence-exit' | 'system-departure' | 'system-arrival' | 'system-update';
 
 export const waybillPhases: WaybillPhase[] = ['装货前', '装货开始', '装货结束', '行程在途', '卸货开始', '卸货结束'];
 export const requiredMonitorSkillIds = ['loading-event-expert', 'unloading-event-expert'];
@@ -18,6 +18,9 @@ export const monitorDefinitions: { id: MonitorId; name: string; skillId: string;
 ];
 
 export const eventDefinitions: { id: EventType; name: string; monitor: MonitorId }[] = [
+  { id: 'system-departure', name: '客户系统发车', monitor: 'fence' },
+  { id: 'system-arrival', name: '客户系统到达', monitor: 'fence' },
+  { id: 'system-update', name: '客户系统信息调整', monitor: 'fence' },
   { id: 'parking', name: '在途停车异常', monitor: 'parking' },
   { id: 'offline', name: '车辆车机掉线', monitor: 'offline' },
   { id: 'loading-start', name: '装货开始', monitor: 'loading' },
@@ -69,8 +72,17 @@ export interface WaybillEvent {
 
 export interface DailyTaskDraft {
   name: string;
-  trigger: 'once';
+  trigger: 'once' | 'event' | 'schedule';
+  taskTemplate?: 'general' | 'smart-order-entry' | 'email-order';
+  eventType: EventType;
+  threshold: number;
+  fenceId: string;
+  time: string;
+  intervalMinutes?: number;
+  sourceDataEmployeeIds?: string[];
+  targetDataEmployeeId?: string;
   prompt: string;
+  confirmBeforeSend: boolean;
   attachments?: TaskAttachment[];
 }
 
@@ -79,72 +91,50 @@ export interface TaskAttachment {
   size: number;
   type: string;
   lastModified: number;
-  rowCount?: number;
-  records?: Record<string, string>[];
-  parseError?: string;
 }
 
 export interface TaskResultFile {
   name: string;
   mimeType: string;
   content: string;
-  encoding?: 'base64';
-  size?: number;
-  detail?: boolean;
 }
 
-export interface TaskAgentDecision {
-  reason: 'historical-waybills' | 'large-batch';
-  decidedAt: number;
-  totalRows: number;
-  waybillRows: number;
-  historicalIndexes: number[];
-  invalidTimeRows: number;
-  thresholdRows: number;
-  archiveAgeDays: number;
-}
-
-export interface DailyTask extends Omit<DailyTaskDraft, 'trigger'> {
-  trigger: 'once' | 'email';
-  scenario?: 'waybill-evidence';
-  enterpriseName?: string;
-  taskTemplate?: 'email-order';
-  mailbox?: ProjectMailbox;
-  enabled?: boolean;
-  agentDecision?: TaskAgentDecision;
+export interface DailyTask extends DailyTaskDraft {
+  monitorSkillId?:import('./interface').P1SkillId;
   id: string;
   projectId: string;
-  projectContext?: Pick<Project, 'id' | 'name' | 'status' | 'sync' | 'total' | 'risk' | 'keyword' | 'statusFilter' | 'skillIds'>;
+  enabled: boolean;
   createdAt: number;
+  lastScheduledDay: string;
+  lastScheduledAt?: number;
   runs: TaskRun[];
+  assessmentRole?: '状态' | '循环';
   origin?: 'manual' | 'workbench';
   conversationId?: string;
+  mailbox?: { address: string; status: 'bound' };
 }
 
 export interface TaskRun {
   id: string;
   startedAt: number;
   finishedAt?: number;
-  source: 'manual' | 'workbench' | 'email';
-  status: 'ready' | 'running' | 'stopping' | 'stopped' | 'complete' | 'partial' | 'failed';
+  source: 'event' | 'schedule' | 'test' | 'manual' | 'workbench' | 'email';
+  status: 'running' | 'waiting' | 'complete' | 'cancelled';
+  event?: WaybillEvent;
   prompt: string;
   steps: { title: string; text: string; tool?: string }[];
   activeStep: number;
   nextStepAt: number;
   result: string;
+  readAt?: number;
   toolJobId?: string;
   files?: TaskResultFile[];
   emailOrder?: EmailOrderResult;
-  executionMode?: 'prompt' | 'skill';
-  skills?: { id: string; name: string; version: string; description: string; status: 'loading' | 'running' | 'success' | 'failed' | 'stopped' }[];
-  progress?: { total: number; processed: number; success: number; failed: number };
-  error?: string;
-  stoppedAt?: number;
+  action?: { channel: '短信' | '邮件'; recipient: string; content: string; status: 'pending' | 'sent' | 'cancelled' };
 }
 
 export interface ProjectTaskRuntime {
   projectId: string;
-  projectContext?: DailyTask['projectContext'];
   connected: boolean;
   total: number;
   skillIds: string[];
@@ -168,20 +158,30 @@ export function createMonitoredOrders(orders: Order[]): MonitoredOrder[] {
 export const eventLabel = (type: EventType) => eventDefinitions.find((event) => event.id === type)?.name ?? type;
 export const isThresholdEvent = (type: EventType) => ['parking', 'offline', 'deviation'].includes(type);
 
-export const triggerLabel = (task: { trigger: DailyTask['trigger'] }) => task.trigger === 'email' ? '邮件任务 · 持续监听邮箱' : '普通任务 · 一次性执行';
+export function triggerLabel(task: DailyTaskDraft, fences: ProjectFence[] = []) {
+  if (task.taskTemplate === 'email-order') return '持续监听邮箱 · 收到订单邮件后自动处理';
+  if (task.trigger === 'once') return '普通任务 · 提交后执行一次';
+  if (task.trigger === 'schedule' && task.taskTemplate === 'smart-order-entry') return `每 ${task.intervalMinutes ?? 10} 分钟 · 智能录单`;
+  if (task.trigger === 'schedule') return `每天 ${task.time}`;
+  const threshold = isThresholdEvent(task.eventType) ? ` ≥ ${task.threshold} ${task.eventType === 'deviation' ? '公里' : '分钟'}` : '';
+  const fence = task.eventType.startsWith('fence-') ? ` · ${fences.find((item) => item.id === task.fenceId)?.name ?? '未配置围栏'}` : '';
+  return `${eventLabel(task.eventType)}${threshold}${fence}`;
+}
 
-export const taskTypeLabels = { once: '普通任务' };
-export type DailyTaskStatus = TaskRun['status'] | 'paused';
-export const taskStatusLabels: Record<DailyTaskStatus, string> = { ready: '待开始', running: '运行中', stopping: '停止中', stopped: '已停止', complete: '已完成', partial: '部分完成', failed: '执行失败', paused: '已暂停' };
-export const taskRunLabels = taskStatusLabels;
+export const taskTypeLabels = { once: '普通任务', event: '条件触发', schedule: '定时 / 持续' };
+export const taskRunLabels: Record<TaskRun['status'], string> = { running: '执行中', waiting: '待确认', complete: '已完成', cancelled: '已取消' };
+
+export type DailyTaskStatus = 'complete' | 'running' | 'paused' | 'ready' | 'clarify' | 'verify';
+export const taskStatusLabels: Record<DailyTaskStatus, string> = { complete: '已完成', running: '执行中', paused: '已暂停',ready:'待执行',clarify:'待澄清',verify:'待核实' };
 
 export function hasTaskResult(run: TaskRun) {
-  return ['stopped', 'complete', 'partial', 'failed'].includes(run.status) && Boolean(run.result.trim() || run.files?.length);
+  return run.status !== 'running' && Boolean(run.result.trim() || run.files?.length);
 }
 
 export function getTaskStatus(task: DailyTask): DailyTaskStatus {
-  if (task.trigger === 'email') return task.enabled ? 'running' : 'paused';
-  return task.runs[0]?.status ?? 'ready';
+  if(task.id.endsWith('-s00')){const status=task.runs[0]?.result?.split('｜')[1];return status==='待澄清'?'clarify':status==='待核实'?'verify':status==='已完成'?'complete':'ready';}
+  if (task.trigger === 'once') return task.runs.some((run) => run.status === 'complete' && hasTaskResult(run)) ? 'complete' : 'running';
+  return task.enabled ? 'running' : 'paused';
 }
 
 export function formatTaskTime(value: number) {

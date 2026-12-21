@@ -1,0 +1,56 @@
+/* V2.2 follows the V1 workspace type scale. */
+.v22-workspace{--workspace-text:13px;--workspace-title:14px;--workspace-meta:12px;font-size:var(--workspace-text);line-height:1.6;font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.v22-workspace main{font-size:var(--workspace-text);line-height:1.6;min-width:0}
+.v22-workspace main :is(.v2-page,.p1-desk,.p1-config){font-family:inherit;font-size:var(--workspace-text);line-height:1.6;background:#fcfcfc}
+.v22-workspace main .v2-page{padding:16px;color:#23252a}
+.v22-workspace main :is(h1,h2,h3){font-size:var(--workspace-title);line-height:20px;font-weight:600;letter-spacing:0}
+.v22-workspace main :is(.text-base){font-size:13px;line-height:1.6}
+.v22-workspace main :is(.text-lg,.text-xl,.text-2xl){font-size:14px;line-height:1.6}
+.v22-workspace main :is(.v2-page,.p1-config,.p1-desk) :is(button,input,select,textarea){font-size:13px;line-height:18px}
+.v22-workspace main .v2-page>header{min-height:40px;margin-bottom:12px;padding-bottom:10px}
+.v22-workspace main .v2-page :is(p,label,legend,td){font-size:13px;line-height:1.65}
+.v22-workspace main .v2-page :is(small,.muted,th){font-size:12px;line-height:1.6}
+.v22-workspace main .v2-page td{padding:10px 12px}.v22-workspace main .v2-page th{padding:9px 12px;background:#f3f4f2;font-weight:500;color:#68717d}
+.v22-workspace main .v2-page td strong{font-size:13px;font-weight:600;letter-spacing:0}
+.v22-workspace main .execution-strip{margin:12px 0 16px;border-color:#e2e2dc}.v22-workspace main .execution-strip button{padding:10px 16px;font-size:12px}.v22-workspace main .execution-strip strong{font-size:20px;font-weight:600;margin-top:2px}
+.v22-workspace main .v2-page nav button{font-size:12px;padding:6px 10px}.v22-workspace main .v2-page nav button.active{background:#edf1f5;color:#243a55;border-color:#dce2e9}
+.v22-workspace main .v2-policy{padding:12px 0;border:0}.v22-workspace main .v2-policy :is(h3,legend){font-size:13px}.v22-workspace main .v2-policy .config-fields{gap:8px 16px}.v22-workspace main .p1-config{padding:8px 0}.v22-workspace main .p1-config fieldset{margin:10px 0;padding:12px 16px}.v22-workspace main .overview-copy p{line-height:1.8}
+.v22-workspace main .v2-page.transport-detail{padding:0;background:#f7f7f5}.v22-workspace main .transport-detail>header{padding:0 16px;margin:0;min-height:48px}.v22-workspace main .transport-detail .detail-tabs>button{font-size:12px}.v22-workspace main .transport-detail .detail-tab-body p{font-size:12px}
+body:has(.v22-workspace) :is(.el-dialog,.v2-dialog,.p1-dialog){font-size:13px;line-height:1.6}body:has(.v22-workspace) :is(.el-dialog,.v2-dialog,.p1-dialog) :is(h1,h2,h3){font-size:14px;line-height:20px}body:has(.v22-workspace) .el-dialog__title{font-size:14px}
+@media(max-width:700px){.v22-workspace main .v2-page{padding:12px}.v22-workspace main .v2-page.transport-detail{padding:0}.v22-workspace main .v2-toolbar input{min-width:0;max-width:100%}}
+
+/* Task text follows V1 card hierarchy; supporting content stays readable. */
+.v22-workspace main .dt-surface{font-size:13px;line-height:21px}
+.v22-workspace main .dt-surface :is(.dt-task-heading h2,.dt-summary-title h2,.dt-run-section-heading h3){font-size:13px;line-height:20px;font-weight:600}
+.v22-workspace main .dt-surface .dt-task-description{font-size:13px;line-height:21px;color:#626971;margin-top:5px!important}
+.v22-workspace main .dt-surface :is(.dt-trigger,.dt-task-meta,.dt-list-heading,.dt-project-name,.dt-type-filter button,.dt-badge){font-size:12px;line-height:18px}
+.v22-workspace main .dt-surface .dt-trigger{margin-top:5px!important;color:#647083}
+.v22-workspace main .dt-surface .dt-task-meta{color:#6b717a}
+.v22-workspace main .dt-surface :is(.dt-search input,.dt-filters select,.dt-button,.dt-run-section-heading select){font-size:13px;line-height:20px}
+.v22-workspace main .dt-surface .dt-task-main{padding-top:12px}
+.v22-workspace main .dt-surface .dt-task-footer{padding-top:6px;padding-bottom:8px}
+.v22-workspace main .dt-surface .dt-run>header strong{font-size:13px;line-height:20px;font-weight:600}
+.v22-workspace main .dt-surface .dt-run>header small{font-size:12px;line-height:18px;color:#747a81}
+.v22-workspace main .dt-surface .dt-run-result{font-size:13px;line-height:22px;margin-top:10px!important}
+.v22-workspace main .dt-surface :is(.dt-run-context,.dt-run-steps,.dt-run-steps strong,.dt-summary-metrics dt,.dt-summary-metrics dd,.dt-secondary){font-size:12px;line-height:20px}
+.v22-workspace main .dt-surface .dt-task-summary>p{font-size:13px;line-height:22px;margin-top:8px}
+.v22-workspace main .dt-surface .dt-run{padding:16px 0}
+.v22-workspace main .dt-surface .monitor-clock{font-size:12px;line-height:18px}
+.v22-workspace main .dt-surface .monitor-clock :is(button,small){font-size:12px;line-height:18px}
+
+/* Order rows use the V1 14px primary / 12px secondary hierarchy. */
+.v22-workspace main .v2-page.transport-orders{font-size:14px;line-height:22px}
+.v22-workspace main .transport-orders :is(.v2-toolbar input,.v2-toolbar select,.v2-toolbar button){font-size:13px;line-height:20px;min-height:36px}
+.v22-workspace main .transport-orders .v2-toolbar{gap:8px;margin:12px 0 16px}
+.v22-workspace main .transport-orders .v2-toolbar>span{font-size:12px;line-height:20px;color:#6b7280}
+.v22-workspace main .transport-orders :is(th,td){vertical-align:middle}
+.v22-workspace main .transport-orders th{font-size:12px;line-height:18px;font-weight:500;padding:10px 16px}
+.v22-workspace main .transport-orders td{font-size:14px;line-height:22px;padding:12px 16px}
+.v22-workspace main .transport-orders td strong{font-size:14px;line-height:22px;font-weight:600;letter-spacing:0}
+.v22-workspace main .transport-orders .route-cell{font-size:14px;font-weight:500}
+.v22-workspace main .transport-orders .status-cell strong{font-size:13px;font-weight:500}
+.v22-workspace main .transport-orders td small{font-size:12px;line-height:18px;font-weight:400;margin-top:4px;color:#747d8a}
+.v22-workspace main .transport-orders .risk-label{display:inline-block;font-size:12px;line-height:20px;margin-right:8px;font-weight:400}
+.v22-workspace main .transport-orders td button{font-size:13px;line-height:20px;padding:5px 10px;margin:0}
+.v22-workspace main .transport-orders .execution-strip button{font-size:13px;line-height:20px;padding:10px 16px}
+.v22-workspace main .transport-orders .execution-strip strong{font-size:20px;line-height:26px;font-weight:600;margin-top:3px}

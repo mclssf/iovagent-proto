@@ -1,7 +1,6 @@
 export type Coordinate = [number, number];
 export type DispatchMode = 'sample' | 'transfer';
 export type VehicleId = 'A' | 'B';
-export type DispatchStatus = '待发车' | '装货中' | '在途' | '卸货中' | '已完成';
 export const vehiclePlates: Record<VehicleId, string> = { A: '鲁B·A1234', B: '津A·B5678' };
 
 export interface DispatchStop {
@@ -16,7 +15,7 @@ export interface DispatchWaybill {
   pickupId: string;
   deliveryId: string;
   pieces: number;
-  status: DispatchStatus;
+  status: '已签收';
   customer: string;
   upstreamOrderId: string;
   externalSystemId: string;
@@ -24,8 +23,6 @@ export interface DispatchWaybill {
   weightKg: string;
   volumeM3: string;
   customFields: { label: string; value: string }[];
-  loadType?: '整车' | '零担';
-  dispatchId?: string;
 }
 
 export interface DispatchTrack {
@@ -51,9 +48,11 @@ export interface DispatchEvent {
   coordinate?: Coordinate;
   routePercent?: number;
   plate?: string;
-  kind: 'station' | 'fence' | 'parking' | 'transfer' | 'highway' | 'gap' | 'deviation' | 'weather';
+  transfer?: { before: string; after: string; source: string };
+  kind: 'station' | 'fence' | 'parking' | 'transfer' | 'highway' | 'gap' | 'deviation';
   risk?: '高风险' | '低风险' | '无风险';
   detail: string;
+  poiAssessment?: { nearby: string; conclusion: string; basis: string };
   plannedAt?: string;
 }
 
@@ -93,7 +92,7 @@ export const waybills: DispatchWaybill[] = sampleOrders.map(([id, upstreamOrderI
   pickupId: index === 1 ? 'P2' : 'P1',
   deliveryId: index < 2 ? 'U1' : 'U2',
   pieces,
-  status: '已完成',
+  status: '已签收',
   customer: '冰箱平度基地',
   upstreamOrderId,
   externalSystemId: `HX-${upstreamOrderId}`,
@@ -106,7 +105,6 @@ export const waybills: DispatchWaybill[] = sampleOrders.map(([id, upstreamOrderI
     { label: '调度模式', value: index < 2 ? '调度中心调度' : '承运商调度' },
     { label: '订单区域标识', value: '跨区' },
   ],
-  loadType: '零担',
 }));
 
 const transferA: Coordinate = [117.3137, 39.7189];
@@ -121,7 +119,7 @@ export const tracks: DispatchTrack[] = [
   {
     vehicle: 'A', label: '车辆 A', color: '#1765a3', from: '平度提货点', to: '天津附近交会点',
     pointTimes: ['10-25 14:03', '10-25 14:18', '10-25 15:45', '10-25 17:35', '10-25 18:35', '10-25 20:10'],
-    pointSpeeds: [0, 12, 82, 76, 68, 0],
+    pointSpeeds: [0, 0, 82, 76, 68, 0],
     coveredMinutes: 337, expectedMinutes: 367, gaps: 1,
   },
   {
@@ -235,10 +233,11 @@ export function splitRouteGap(path: Coordinate[], startFraction: number, endFrac
 export const transferEvents: DispatchEvent[] = [
   { id: 'pickup-1', stage: 'loading', title: '装货点到达', at: '10-25 13:42', plannedAt: '10-25 13:30', place: stops[0]!.name, vehicle: 'A', coordinate: stops[0]!.coordinate, kind: 'station', detail: '关联 9 条运单，13:42 到达装货地。' },
   { id: 'pickup-2', stage: 'loading', title: '装货点到达', at: '10-25 14:03', plannedAt: '10-25 14:00', place: stops[1]!.name, vehicle: 'A', coordinate: stops[1]!.coordinate, kind: 'station', detail: '关联 1 条运单，14:03 到达装货地。' },
+  { id: 'parking-a', stage: 'in_transit', title: '异常停车', at: '10-25 14:05—14:35', place: '平度工业园附近', vehicle: 'A', kind: 'parking', risk: '高风险', routePercent: 2, detail: '车辆连续停留 30 分钟，触发停车时长规则。', poiAssessment: { nearby: '周边有工厂，未匹配计划装卸点', conclusion: '高风险异常停车', basis: '车辆在非计划装卸点持续停车 30 分钟，周边工厂不属于本次装卸任务。' } },
   { id: 'highway-in', stage: 'in_transit', title: '驶入高速', at: '10-25 14:38', place: '平度南收费站', vehicle: 'A', kind: 'highway', detail: 'G18 荣乌高速，平度南收费站驶入。' },
   { id: 'deviation-a', stage: 'in_transit', title: '轨迹偏移', at: '10-25 16:22—16:45', place: 'G18 荣乌高速滨州段', vehicle: 'A', kind: 'deviation', risk: '高风险', detail: '实际轨迹偏离规划路线最大 1.2 公里，持续 23 分钟，超过 500 米阈值。' },
-  { id: 'gap-a', stage: 'in_transit', title: '轨迹缺失', at: '10-25 18:05—18:35', place: '车辆 A 承运段', vehicle: 'A', kind: 'gap', risk: '高风险', detail: '轨迹缺失 30 分钟，已触发轨迹完整率预警。' },
-  { id: 'gap-b', stage: 'in_transit', title: '轨迹缺失', at: '10-26 02:50—03:40', place: '车辆 B 承运段', vehicle: 'B', kind: 'gap', risk: '高风险', detail: '轨迹缺失 50 分钟，已触发轨迹完整率预警。' },
+  { id: 'gap-a', stage: 'in_transit', title: '轨迹缺失', at: '10-25 18:05—18:35', place: '车辆 A 承运段', vehicle: 'A', kind: 'gap', risk: '高风险', detail: '轨迹缺失 30 分钟，已触发轨迹完整率预警。', poiAssessment: { nearby: 'G18 荣乌高速沿线', conclusion: '高风险轨迹缺失', basis: '缺口附近为高速路段，连续 30 分钟无定位点，无法还原该时段的实际行驶情况。' } },
+  { id: 'gap-b', stage: 'in_transit', title: '轨迹缺失', at: '10-26 02:50—03:40', place: '车辆 B 承运段', vehicle: 'B', kind: 'gap', risk: '高风险', detail: '轨迹缺失 50 分钟，已触发轨迹完整率预警。', poiAssessment: { nearby: 'G16 丹锡高速沿线', conclusion: '高风险轨迹缺失', basis: '缺口前后轨迹位于高速沿线，连续 50 分钟无定位点，无法还原该时段的实际行驶情况。' } },
   { id: 'highway-out', stage: 'in_transit', title: '驶离高速', at: '10-26 07:50', place: '赤峰南收费站', vehicle: 'B', kind: 'highway', detail: 'G16 丹锡高速，赤峰南收费站驶离。' },
   { id: 'delivery-1', stage: 'arrived', title: '卸货点到达', at: '10-26 08:26', plannedAt: '10-26 08:00', place: stops[2]!.name, vehicle: 'B', coordinate: stops[2]!.coordinate, kind: 'station', detail: '关联 2 条运单，08:26 到达卸货地。' },
   { id: 'delivery-2', stage: 'arrived', title: '卸货点到达', at: '10-26 11:28', plannedAt: '10-26 11:00', place: stops[3]!.name, vehicle: 'B', coordinate: stops[3]!.coordinate, kind: 'station', detail: '关联 8 条运单，11:28 到达卸货地。' },
@@ -262,7 +261,7 @@ export const parkingEvents: ParkingEvent[] = [
   { id: 'stop-b', vehicle: 'B', dispatchId, ...transferStops.B },
 ];
 
-export function detectTransfers(events: ParkingEvent[], config: TransferDetectionConfig, configVersion: number, parkingThresholdMinutes = 30): TransferRecord[] {
+export function detectTransfers(events: ParkingEvent[], config: TransferDetectionConfig, configVersion: number, parkingThresholdMinutes = 0): TransferRecord[] {
   if (!config.enabled || !Number.isFinite(config.distanceMeters) || !Number.isFinite(config.overlapMinutes)) return [];
   const records: TransferRecord[] = [];
   const seen = new Set<string>();
@@ -282,7 +281,7 @@ export function detectTransfers(events: ParkingEvent[], config: TransferDetectio
     records.push({ id: `transfer:${key}`, vehicleFrom: first.vehicle, vehicleTo: second.vehicle,
       start: minutes(a.start) >= minutes(b.start) ? a.start : b.start,
       end: minutes(a.end) <= minutes(b.end) ? a.end : b.end,
-      coordinate: first.coordinate, distance, overlapMinutes, sourceEventIds: ids, configVersion });
+      coordinate: [(a.coordinate[0] + b.coordinate[0]) / 2, (a.coordinate[1] + b.coordinate[1]) / 2], distance, overlapMinutes, sourceEventIds: ids, configVersion });
   }
   return records;
 }

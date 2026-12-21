@@ -1,4 +1,8 @@
 <script lang="ts" setup>
+import {usePhase1} from '@/pinia/phase1';import type {P1SkillId} from '../interface';
+import {phaseSkills} from '@/views/Phase1/catalog';
+import { applyPolicyText, projectOverviewText, useTransportV2 } from '@/pinia/transportV2';
+import type { TransportPolicy } from '../interface';
 import { migrateCapacitySkillIds } from '@/pinia/capacitySkills';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -8,19 +12,12 @@ import { ElMessage } from 'element-plus';
 import AppDialog from '@/components/AppDialog.vue';
 
 import { agentWorkData } from '@/pinia/agentWork';
-import { useAgentOpsStore } from '@/pinia/agentOps';
-import type { WechatEmployeeSource } from '@/pinia/dataEmployeeSkills';
 import { createProjectMailbox, emailDemoMailbox, mailboxSkill } from '@/pinia/projectMailboxes';
 import type { ProjectMailbox } from '../interface';
-import WechatEmployeeDetails from '../component/wechatEmployeeDetails.comp.vue';
 
 import { strokeIconPaths } from '../strokeIconPaths';
-import { vehiclePredictionSkill } from '../vehiclePredictionSkill';
-import { clone, p1ConfigError, usePhase1 } from '@/pinia/phase1';
-import { phaseSkills } from '@/views/Phase1/catalog';
 import { useAgentWorkNav } from '../useAgentWorkNav';
-import { badgeToneClass, projectStatusTone } from '../utils';
-import { monitorDefinitions } from '../dailyTasks';
+import { ensureRequiredMonitorSkills, monitorDefinitions, requiredMonitorSkillIds } from '../dailyTasks';
 
 type SkillType = 'analysis' | 'capacity' | 'data' | 'logistics' | 'operations';
 type SkillTab = 'all' | SkillType;
@@ -35,7 +32,6 @@ interface ProjectSkill {
   name: string;
   type: SkillType;
   usage: SkillUsage;
-  wechatSource?: WechatEmployeeSource;
 }
 
 interface LoginAgentMessage {
@@ -44,21 +40,35 @@ interface LoginAgentMessage {
   text: string;
 }
 
+const props = defineProps<{ embedded?: boolean; projectId?: string }>();
+const transport = useTransportV2();
 const store = agentWorkData();
-const monitoring = usePhase1();
-const agentOpsStore = useAgentOpsStore();
+const createName = ref('');
+const createDescription = ref('');
+const createPreview = ref<{ overview: string; config: string; policy: TransportPolicy } | null>(null);
+const initialSkills = [
+  { id: 'loading-event-expert', name: '装货事件判断' },
+  { id: 'unloading-event-expert', name: '卸货事件判断' },
+  { id: 'route-risk-expert', name: '在途风险专家' },
+  { id: 'gps-trace-expert', name: '轨迹真实性专家' },
+  { id: 'parking-event-expert', name: '异常停车专家' },
+];
 const { goPage } = useAgentWorkNav();
 const route = useRoute();
 const router = useRouter();
 const maxProjectNameLength = 20;
+const defaultLogisticsSkillIds = ensureRequiredMonitorSkills(['route-risk-expert', 'gps-trace-expert', 'parking-event-expert']);
 const projectName = ref('');
-const projectNameInput = ref<HTMLInputElement | null>(null);
 const activeTab = ref<SkillTab>('all');
+const selectedDataSkillIds = ref<string[]>([]);
+const selectedLogisticsSkillIds = ref<string[]>([...defaultLogisticsSkillIds]);
+const selectedOperationsSkillIds = ref<string[]>([]);
 const mailboxDraft = ref<ProjectMailbox | null>(null);
+const selectedCapacitySkillIds = ref<string[]>([]);
+const selectedAnalysisSkillIds = ref<string[]>([]);
 const authorizedSkillIds = ref<string[]>([]);
 const connectingSkillExpectedTimes = ref<Record<string, string>>({});
 const pendingLoginSkill = ref<ProjectSkill | null>(null);
-const viewingWechatSkillId = ref('');
 const loginAgentStatus = ref<LoginAgentStatus>('idle');
 const loginAgentMessages = ref<LoginAgentMessage[]>([]);
 const loginVerificationCode = ref('');
@@ -89,9 +99,8 @@ const skillTypeLabels: Record<SkillType, string> = {
   operations: '运营助手',
 };
 
-const defaultSkills: ProjectSkill[] = [
-  ...phaseSkills.map(skill => ({ id: skill.id, name: skill.name, type: 'logistics' as const, description: skill.description, usage: '免费' as const, icon: strokeIconPaths[skill.icon] })),
-  { id: vehiclePredictionSkill.id, name: vehiclePredictionSkill.name, type: 'logistics', description: vehiclePredictionSkill.description, usage: '付费', icon: strokeIconPaths.locate },
+const skills: ProjectSkill[] = [
+  ...phaseSkills.map(skill=>({id:skill.id,name:skill.name,type:'logistics' as const,description:skill.description,usage:'免费' as const,icon:strokeIconPaths.zap})),
   ...monitorDefinitions.filter((monitor) => monitor.id !== 'parking').map((monitor): ProjectSkill => ({
     id: monitor.skillId,
     name: monitor.name,
@@ -128,7 +137,7 @@ const defaultSkills: ProjectSkill[] = [
     id: 'spreadsheet-waybill',
     name: '表格运单',
     type: 'data',
-    description: '通过表格导入运单数据，适合离线对账和批量补录场景。',
+    description: '通过表格导入运单数据，适合快速演示、离线对账和批量补录场景。',
     usage: '免费',
     icon: strokeIconPaths.list,
   },
@@ -324,31 +333,27 @@ const defaultSkills: ProjectSkill[] = [
   },
 ];
 
-const skills = computed<ProjectSkill[]>(() => [
-  ...agentOpsStore.visibleDataEmployeeSkills
-    .filter((skill) => skill.sourceType === 'wechat' && skill.wechatSource)
-    .map((skill): ProjectSkill => ({
-      id: skill.id,
-      name: skill.name,
-      type: 'data',
-      description: skill.description,
-      usage: '免费',
-      icon: strokeIconPaths.messages,
-      wechatSource: skill.wechatSource,
-    })),
-  ...defaultSkills,
-]);
-const viewingWechatSkill = computed(() => skills.value.find((skill) => skill.id === viewingWechatSkillId.value));
 const projectNameLength = computed(() => Array.from(projectName.value).length);
-const filteredSkills = computed(() => (activeTab.value === 'all' ? skills.value : skills.value.filter((skill) => skill.type === activeTab.value)));
+const filteredSkills = computed(() => (activeTab.value === 'all' ? skills : skills.filter((skill) => skill.type === activeTab.value)));
+const selectedSkills = computed(() =>
+  skills.filter(
+    (skill) =>
+      selectedDataSkillIds.value.includes(skill.id) ||
+      selectedLogisticsSkillIds.value.includes(skill.id) ||
+      selectedOperationsSkillIds.value.includes(skill.id) ||
+      selectedCapacitySkillIds.value.includes(skill.id) ||
+      selectedAnalysisSkillIds.value.includes(skill.id),
+  ),
+);
 const editingProjectId = computed(() => {
+  if (props.projectId) return props.projectId;
   const projectId = Array.isArray(route.query.projectId) ? route.query.projectId[0] : route.query.projectId;
   return typeof projectId === 'string' ? projectId : '';
 });
 const editingProject = computed(() => store.projects.find((project) => project.id === editingProjectId.value));
 const isEditMode = computed(() => Boolean(editingProject.value));
 const pageTitle = computed(() => (isEditMode.value ? '编辑项目' : '新建项目'));
-const canGoNext = computed(() => projectName.value.trim().length > 0);
+const canGoNext = computed(() => projectName.value.trim().length > 0 && selectedSkills.value.length > 0);
 const loginConfirmText = computed(() => {
   if (loginAgentStatus.value === 'complete') return '完成';
   if (loginAgentStatus.value === 'running') return '执行中';
@@ -362,7 +367,7 @@ function getProjectSkillIds() {
   const project = editingProject.value;
   if (!project) return [];
   if (project.skillIds?.length) return migrateCapacitySkillIds(project.skillIds);
-  return skills.value.filter((skill) => !skill.wechatSource && project.tmsUrl.includes(skill.name)).map((skill) => skill.id);
+  return skills.filter((skill) => project.tmsUrl.includes(skill.name)).map((skill) => skill.id);
 }
 
 function initializeProjectForm() {
@@ -375,12 +380,24 @@ function initializeProjectForm() {
   }
   if (!project) {
     projectName.value = '';
+    selectedDataSkillIds.value = [];
+    selectedLogisticsSkillIds.value = [...defaultLogisticsSkillIds];
+    selectedOperationsSkillIds.value = [];
+    selectedCapacitySkillIds.value = [];
+    selectedAnalysisSkillIds.value = [];
     authorizedSkillIds.value = [];
     return;
   }
 
+  const projectSkillIds = ensureRequiredMonitorSkills(getProjectSkillIds());
+  const dataSkills = skills.filter((skill) => projectSkillIds.includes(skill.id) && skill.type === 'data');
   projectName.value = project.name;
-  authorizedSkillIds.value = project.authorizedDataSkillIds ? [...project.authorizedDataSkillIds] : skills.value.filter(skill => getProjectSkillIds().includes(skill.id) && skill.type === 'data' && skill.usage === '需登录').map(skill => skill.id);
+  selectedDataSkillIds.value = dataSkills.map((skill) => skill.id);
+  selectedLogisticsSkillIds.value = projectSkillIds.filter((id) => skills.some((skill) => skill.id === id && skill.type === 'logistics'));
+  selectedOperationsSkillIds.value = projectSkillIds.filter((id) => skills.some((skill) => skill.id === id && skill.type === 'operations'));
+  selectedCapacitySkillIds.value = projectSkillIds.filter((id) => skills.some((skill) => skill.id === id && skill.type === 'capacity'));
+  selectedAnalysisSkillIds.value = projectSkillIds.filter((id) => skills.some((skill) => skill.id === id && skill.type === 'analysis'));
+  authorizedSkillIds.value = dataSkills.filter((skill) => skill.usage === '需登录').map((skill) => skill.id);
 }
 
 function handleProjectNameInput(event: Event) {
@@ -390,12 +407,12 @@ function handleProjectNameInput(event: Event) {
   input.value = nextValue;
 }
 
-function getSkillDisplayName(skill: ProjectSkill) {
-  return skill.wechatSource ? `${skill.name}（${skill.wechatSource.groupName}）` : skill.name;
-}
-
-function closeWechatDetails() {
-  viewingWechatSkillId.value = '';
+function isSkillSelected(skill: ProjectSkill) {
+  if (skill.type === 'data') return selectedDataSkillIds.value.includes(skill.id);
+  if (skill.type === 'logistics') return selectedLogisticsSkillIds.value.includes(skill.id);
+  if (skill.type === 'operations') return selectedOperationsSkillIds.value.includes(skill.id);
+  if (skill.type === 'analysis') return selectedAnalysisSkillIds.value.includes(skill.id);
+  return selectedCapacitySkillIds.value.includes(skill.id);
 }
 
 function isSkillConnecting(skill: ProjectSkill) {
@@ -414,13 +431,39 @@ function skillAvatarClass(skill: ProjectSkill) {
   return 'bg-[#eef2f7] text-slate-700';
 }
 
-function connectSkill(skill: ProjectSkill) {
-  if (skill.type !== 'data' || skill.usage !== '需登录' || isSkillConnecting(skill) || authorizedSkillIds.value.includes(skill.id)) return;
-  pendingLoginSkill.value = skill;
-  resetLoginAgentState();
-  loginForm.systemAddress = '';
-  loginForm.username = '';
-  loginForm.password = '';
+function toggleSkill(skill: ProjectSkill) {
+  if (skill.id === mailboxSkill.id) return;
+  if (isSkillConnecting(skill) || requiredMonitorSkillIds.includes(skill.id)) return;
+  if (skill.type === 'data') {
+    if (selectedDataSkillIds.value.includes(skill.id)) {
+      selectedDataSkillIds.value = selectedDataSkillIds.value.filter((id) => id !== skill.id);
+      return;
+    }
+    if (skill.usage === '需登录' && !authorizedSkillIds.value.includes(skill.id)) {
+      pendingLoginSkill.value = skill;
+      resetLoginAgentState();
+      loginForm.systemAddress = '';
+      loginForm.username = '';
+      loginForm.password = '';
+      return;
+    }
+    selectedDataSkillIds.value = [...selectedDataSkillIds.value, skill.id];
+    return;
+  }
+
+  const selectedSkillIds =
+    skill.type === 'logistics'
+      ? selectedLogisticsSkillIds
+      : skill.type === 'operations'
+        ? selectedOperationsSkillIds
+        : skill.type === 'analysis'
+          ? selectedAnalysisSkillIds
+          : selectedCapacitySkillIds;
+  if (selectedSkillIds.value.includes(skill.id)) {
+    selectedSkillIds.value = selectedSkillIds.value.filter((id) => id !== skill.id);
+    return;
+  }
+  selectedSkillIds.value = [...selectedSkillIds.value, skill.id];
 }
 
 function clearLoginAgentTimers() {
@@ -495,6 +538,7 @@ function finishSkillLogin() {
   if (!pendingLoginSkill.value) return;
   const skillId = pendingLoginSkill.value.id;
   authorizedSkillIds.value = Array.from(new Set([...authorizedSkillIds.value, skillId]));
+  selectedDataSkillIds.value = Array.from(new Set([...selectedDataSkillIds.value, skillId]));
   pendingLoginSkill.value = null;
   resetLoginAgentState();
   ElMessage.success('数据员工登录验证完成');
@@ -522,6 +566,7 @@ function startTmsInitialConnection() {
     [skillId]: formatExpectedConnectionTime(),
   };
   authorizedSkillIds.value = Array.from(new Set([...authorizedSkillIds.value, skillId]));
+  selectedDataSkillIds.value = Array.from(new Set([...selectedDataSkillIds.value, skillId]));
   pendingLoginSkill.value = null;
   resetLoginAgentState();
   loginForm.systemAddress = '';
@@ -560,6 +605,41 @@ function cancelSkillLogin() {
   loginForm.password = '';
 }
 
+const createNameLength = computed(() => Array.from(createName.value).length);
+function handleCreateNameInput(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const nextValue = Array.from(input.value).slice(0, maxProjectNameLength).join('');
+  createName.value = nextValue;
+  input.value = nextValue;
+  createPreview.value = null;
+}
+function generateProject() {
+  const description = createDescription.value.trim();
+  if (!createName.value.trim() || !description) {
+    ElMessage.warning('请填写项目名称和描述');
+    return;
+  }
+  const parsed = applyPolicyText(description, transport.customer.policy);
+  if (typeof parsed === 'string') {
+    ElMessage.warning(parsed);
+    return;
+  }
+  createPreview.value = {
+    overview: projectOverviewText(description, parsed.draft),
+    config: parsed.changes.length ? parsed.changes.join('；') : '按客户默认配置初始化',
+    policy: parsed.draft,
+  };
+}
+function confirmCreate() {
+  const preview = createPreview.value;
+  const name = createName.value.trim();
+  if (!preview || !name) return;
+  const projectId = store.addSkillProject(name, initialSkills.map((skill) => skill.name), initialSkills.map((skill) => skill.id));
+  if (!projectId) return;
+  transport.seedProject(projectId, preview.policy, preview.overview);
+  const created=store.projects.find(p=>p.id===projectId);if(created)created.skillIds=[...(created.skillIds||[]),...usePhase1().config(projectId).selectedSkills];
+  router.push({ path: '/index/projects/detail', query: { projectId } });
+}
 function cancelCreate() {
   const from = Array.isArray(route.query.from) ? route.query.from[0] : route.query.from;
   if (typeof from === 'string' && from.startsWith('/index') && from !== route.fullPath) {
@@ -571,6 +651,7 @@ function cancelCreate() {
 
 function bindMailbox() {
   mailboxDraft.value = createProjectMailbox();
+  selectedOperationsSkillIds.value = [...new Set([...selectedOperationsSkillIds.value, mailboxSkill.id])];
 }
 
 function viewMailboxTask() {
@@ -581,31 +662,33 @@ function viewMailboxTask() {
 }
 
 function goNext() {
-  const cleanName = projectName.value.trim();
+  const cleanName = (props.embedded ? editingProject.value?.name ?? projectName.value : projectName.value).trim();
   if (!cleanName) {
     ElMessage.warning('请输入项目名称');
     return;
   }
-  const skillNames = skills.value.map(getSkillDisplayName);
-  const skillIds = skills.value.map(skill => skill.id);
-  const draft = clone(monitoring.config(editingProjectId.value));
-  draft.selectedSkills = phaseSkills.map(skill => skill.id);
-  const validation = p1ConfigError(draft);
-  if (validation) { ElMessage.warning(validation); return; }
-  if (editingProject.value && monitoring.config(editingProjectId.value).version !== draft.version) { ElMessage.warning('配置已更新，请重新打开项目'); return; }
-  if (editingProject.value) {
-    store.updateSkillProject(editingProject.value.id, cleanName, skillNames, skillIds, mailboxDraft.value ?? undefined, authorizedSkillIds.value);
-  } else {
-    store.addSkillProject(cleanName, skillNames, skillIds, mailboxDraft.value ?? undefined, authorizedSkillIds.value);
+  if (selectedSkills.value.length === 0) {
+    ElMessage.warning('请选择至少一项项目技能');
+    return;
   }
-  monitoring.saveConfig(editingProjectId.value || store.currentProjectId, draft, editingProjectId.value ? draft.version : undefined);
-  goPage('projects');
+  const skillNames = selectedSkills.value.map((skill) => skill.name);
+  const skillIds = selectedSkills.value.map((skill) => skill.id);
+  let savedProjectId=editingProject.value?.id;
+  if (editingProject.value) {
+    store.updateSkillProject(editingProject.value.id, cleanName, skillNames, skillIds, mailboxDraft.value ?? undefined);
+  } else {
+    savedProjectId=store.addSkillProject(cleanName, skillNames, skillIds, mailboxDraft.value ?? undefined);
+  }
+  if(savedProjectId){const monitor=usePhase1();const c=monitor.config(savedProjectId);c.selectedSkills=skillIds.filter(id=>phaseSkills.some(s=>s.id===id)) as P1SkillId[];if(!c.selectedSkills.includes('p1-weather'))c.weather.enabled=false;if(!monitor.saveConfig(savedProjectId,c,c.version)){ElMessage.error(monitor.error);return;}}
+  if (!props.embedded) goPage('projects');
 }
 
-onMounted(async () => {
+onMounted(() => {
+  if (!props.embedded && editingProject.value) {
+    router.replace({ path: '/index/projects/detail', query: { projectId: editingProject.value.id, tab: 'skills' } });
+    return;
+  }
   initializeProjectForm();
-  await nextTick();
-  if (!isEditMode.value) projectNameInput.value?.focus();
 });
 
 onBeforeUnmount(() => {
@@ -614,8 +697,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-full flex-col overflow-hidden rounded-md border border-[#deded9] bg-white">
-    <div class="flex h-12 shrink-0 items-center justify-between gap-4 border-b border-[#e2e2dc] px-4">
+  <div class="project-create-page flex h-full min-h-0 flex-col overflow-hidden rounded-md border border-[#deded9] bg-white" :class="{ 'project-create-embedded border-0': embedded }">
+    <div v-if="!embedded" class="flex h-12 shrink-0 items-center justify-between gap-4 border-b border-[#e2e2dc] px-4">
       <div class="flex items-center gap-2.5">
         <div class="flex h-7 w-7 items-center justify-center rounded-md bg-[#f2f2ef] text-slate-700">
           <Icon :svg="strokeIconPaths.plus" :size="16" />
@@ -627,35 +710,34 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <div v-if="editingProject" class="shrink-0 border-b border-[#e2e2dc] px-4 py-3">
-      <div class="grid grid-cols-2 gap-2 rounded-md border border-[#deded9] bg-[#fbfbfa] p-2 sm:grid-cols-4">
-        <div class="rounded-md bg-white px-3 py-2">
-          <div class="text-[11px] leading-4 text-slate-500">当前连接状态</div>
-          <span class="mt-1 inline-flex rounded-md border px-2 py-0.5 text-xs font-medium" :class="badgeToneClass(projectStatusTone(editingProject.status))">
-            {{ editingProject.status }}
-          </span>
-        </div>
-        <div class="rounded-md bg-white px-3 py-2">
-          <div class="text-[11px] leading-4 text-slate-500">最近同步</div>
-          <div class="mt-1 truncate text-sm font-medium text-slate-900">{{ editingProject.sync }}</div>
-        </div>
-        <div class="rounded-md bg-white px-3 py-2">
-          <div class="text-[11px] leading-4 text-slate-500">历史数据</div>
-          <div class="mt-1 truncate text-sm font-medium text-slate-900">{{ editingProject.total }} 单 · {{ editingProject.risk }} 异常</div>
-        </div>
-        <div class="rounded-md bg-white px-3 py-2">
-          <div class="text-[11px] leading-4 text-slate-500">筛选条件</div>
-          <div class="mt-1 truncate text-sm font-medium text-slate-900">{{ editingProject.keyword || '无关键词' }} · {{ editingProject.statusFilter }}</div>
-        </div>
+    <div v-if="!embedded" class="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+      <label class="mb-1.5 block text-xs font-medium text-slate-600" for="project-name">项目名称</label>
+      <div class="flex max-w-[520px] items-center rounded-md border border-[#deded9] bg-[#fbfbfa] px-3">
+        <input id="project-name" :value="createName" class="h-10 min-w-0 flex-1 bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400" placeholder="请输入项目名称，不超过20个汉字" @input="handleCreateNameInput" />
+        <span class="ml-3 text-xs" :class="createNameLength >= maxProjectNameLength ? 'text-amber-600' : 'text-slate-400'">{{ createNameLength }}/{{ maxProjectNameLength }}</span>
       </div>
+      <label class="mb-1.5 mt-4 block text-xs font-medium text-slate-600" for="project-description">项目描述</label>
+      <textarea id="project-description" v-model="createDescription" maxlength="500" rows="5" class="block w-full max-w-[760px] rounded-md border border-[#deded9] bg-[#fbfbfa] px-3 py-2 text-sm leading-6 text-slate-900 outline-none placeholder:text-slate-400" placeholder="描述这个项目怎么运、关注什么。例如：华东干线，装卸模式一装一卸，路线偏好时间优先，最长监听72小时，启用有序装货和有序卸货" @input="createPreview = null" />
+      <button type="button" class="mt-3 rounded-md bg-slate-900 px-4 py-2 text-sm text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400" :disabled="!createName.trim() || !createDescription.trim()" @click="generateProject">生成概览</button>
+      <article v-if="createPreview" class="mt-5 max-w-[760px]">
+        <h2 class="text-sm font-semibold text-slate-950">项目概览</h2>
+        <p class="mt-2 text-sm leading-7 text-slate-800">项目名称：{{ createName.trim() }}。</p>
+        <p class="mt-1 text-sm leading-7 text-slate-800">{{ createPreview.overview }}</p>
+        <h2 class="mt-4 text-sm font-semibold text-slate-950">初始技能</h2>
+        <p class="mt-2 text-sm leading-7 text-slate-800">{{ initialSkills.map((skill) => skill.name).join('、') }}</p>
+        <h2 class="mt-4 text-sm font-semibold text-slate-950">项目配置</h2>
+        <p class="mt-2 text-sm leading-7 text-slate-800">{{ createPreview.config }}</p>
+        <button type="button" class="mt-4 rounded-md bg-slate-900 px-4 py-2 text-sm text-white hover:bg-slate-800" @click="confirmCreate">确认创建</button>
+      </article>
     </div>
 
-    <section class="m-4 mt-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-md bg-[#f5f5f3]">
+    <section v-if="embedded" class="m-4 mt-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-md bg-[#f5f5f3]">
       <div class="flex shrink-0 items-center justify-between gap-3 px-5 pt-4">
         <div class="flex min-w-0 items-baseline gap-4">
           <h2 class="text-lg font-semibold leading-6 text-slate-950">数字人技能</h2>
           <span class="text-sm font-semibold leading-5 text-slate-400">技能库</span>
         </div>
+        <div class="shrink-0 rounded-md bg-white px-2.5 py-1 text-xs font-medium text-slate-600 shadow-sm">已选 {{ selectedSkills.length }} 项</div>
       </div>
 
       <div class="flex shrink-0 items-center px-5 pt-3">
@@ -677,48 +759,7 @@ onBeforeUnmount(() => {
         <div v-if="filteredSkills.length" class="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           <template v-for="skill in filteredSkills" :key="skill.id">
           <article
-            v-if="skill.wechatSource"
-            class="flex min-h-[172px] min-w-0 flex-col overflow-hidden rounded-lg border border-[#deded9] bg-white p-4 transition hover:border-slate-400"
-            :aria-label="getSkillDisplayName(skill)"
-          >
-            <button
-              type="button"
-              class="flex min-w-0 flex-1 flex-col text-left outline-none hover:bg-[#fbfcfa] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-slate-800"
-              :aria-label="`查看${getSkillDisplayName(skill)}详情`"
-              @click="viewingWechatSkillId = skill.id"
-            >
-              <span class="flex items-start gap-3">
-                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full" :class="skillAvatarClass(skill)">
-                  <Icon :svg="skill.icon" :size="17" />
-                </span>
-                <span class="min-w-0">
-                  <span class="block text-sm font-semibold leading-5 text-slate-950">{{ skill.name }}</span>
-                  <span class="mt-1 block text-xs leading-4 text-slate-500">数据员工</span>
-                </span>
-              </span>
-              <span class="mt-4 block break-words text-xs leading-6 text-slate-600">{{ skill.description }}</span>
-            </button>
-            <div class="skill-card-footer">
-              <div class="skill-card-tags text-xs leading-4">
-                <span class="rounded-md bg-[#eef6f1] px-2 py-1 text-emerald-700">微信消息</span>
-                <span
-                  class="inline-flex items-center gap-1.5 rounded-md px-2 py-1"
-                  :class="skill.wechatSource.onlineStatus === 'online' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'"
-                >
-                  <span class="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true"></span>
-                  {{ skill.wechatSource.onlineStatus === 'online' ? '微信在线' : '微信离线' }}
-                </span>
-              </div>
-              <button
-                type="button"
-                class="skill-card-action"
-                :aria-label="`查看${getSkillDisplayName(skill)}详情`"
-                @click="viewingWechatSkillId = skill.id"
-              >查看详情</button>
-            </div>
-          </article>
-          <article
-            v-else-if="skill.id === mailboxSkill.id"
+            v-if="skill.id === mailboxSkill.id"
             aria-label="邮箱连接"
             class="flex min-h-[172px] min-w-0 flex-col rounded-lg border bg-white p-4 text-left shadow-sm"
             :class="mailboxDraft ? 'border-slate-900 shadow-[0_0_0_1px_rgba(15,23,42,0.85)]' : 'border-[#deded9]'"
@@ -735,22 +776,27 @@ onBeforeUnmount(() => {
             </div>
             <p class="mt-4 text-xs leading-6 text-slate-600">{{ skill.description }}</p>
             <p class="mt-2 break-all text-sm font-medium text-slate-900">{{ mailboxDraft?.address ?? emailDemoMailbox }}</p>
-            <p class="mt-1 text-xs leading-5 text-slate-500">项目邮箱 · 订单邮件处理</p>
-            <div class="skill-card-footer">
-              <span class="min-w-0 flex-1 text-xs leading-5 text-slate-500">{{ mailboxDraft && !editingProject?.mailbox ? '点击完成，保存邮箱绑定' : mailboxDraft ? '邮箱数据源已绑定' : '绑定项目邮箱数据源' }}</span>
-              <button v-if="!mailboxDraft" type="button" class="skill-card-action is-primary" @click="bindMailbox">绑定邮箱</button>
-              <button v-else type="button" :disabled="!editingProject?.mailbox" class="skill-card-action" @click="viewMailboxTask">查看任务</button>
+            <p class="mt-1 text-xs leading-5 text-slate-500">演示邮箱 · 模拟收件与回复</p>
+            <div class="mt-auto flex items-center justify-between gap-3 pt-3">
+              <span class="text-xs leading-5 text-slate-500">{{ mailboxDraft && !editingProject?.mailbox ? '点击完成，保存绑定并创建任务' : mailboxDraft ? '已关联邮件处理订单' : '绑定后自动创建邮件处理订单任务' }}</span>
+              <button v-if="!mailboxDraft" type="button" class="shrink-0 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900" @click="bindMailbox">绑定邮箱</button>
+              <button v-else type="button" :disabled="!editingProject?.mailbox" class="shrink-0 rounded-md border border-[#deded9] px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-[#f7f7f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 disabled:cursor-default disabled:opacity-50" @click="viewMailboxTask">查看任务</button>
             </div>
           </article>
-          <article
+          <button
             v-else
-            class="flex min-h-[172px] min-w-0 flex-col rounded-lg border bg-white p-4 text-left shadow-sm transition"
-            :aria-label="getSkillDisplayName(skill)"
+            type="button"
+            class="group flex min-h-[172px] flex-col rounded-lg border bg-white p-4 text-left shadow-sm transition"
             :class="
               isSkillConnecting(skill)
                 ? 'cursor-wait border-[#deded9] bg-[#fafaf8] opacity-80 shadow-none'
-                : 'border-[#deded9]'
+                : isSkillSelected(skill)
+                ? 'border-slate-900 shadow-[0_0_0_1px_rgba(15,23,42,0.85),0_10px_22px_rgba(15,23,42,0.08)]'
+                : 'border-transparent hover:border-[#deded9] hover:shadow-md'
             "
+            :disabled="isSkillConnecting(skill) || requiredMonitorSkillIds.includes(skill.id)"
+            :aria-pressed="isSkillSelected(skill)"
+            @click="toggleSkill(skill)"
           >
             <div class="flex items-start justify-between gap-3">
               <div class="flex min-w-0 items-start gap-3">
@@ -762,21 +808,37 @@ onBeforeUnmount(() => {
                   <span class="mt-1 block truncate text-xs leading-4 text-slate-500">{{ skillTypeLabels[skill.type] }}</span>
                 </span>
               </div>
+              <span
+                v-if="!isSkillConnecting(skill)"
+                class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border"
+                :class="isSkillSelected(skill) ? 'border-slate-900 bg-slate-900 text-white' : 'border-[#deded9] text-transparent group-hover:text-slate-300'"
+              >
+                <Icon :svg="strokeIconPaths.check" :size="14" />
+              </span>
             </div>
 
             <p class="mt-4 line-clamp-2 flex-1 text-xs leading-6 text-slate-600">{{ skill.description }}</p>
-            <div class="skill-card-footer">
-              <div v-if="isSkillConnecting(skill)" class="flex min-w-0 min-h-7 flex-1 items-center gap-1.5 text-[11px] font-medium leading-4 text-slate-500">
-                <Icon :svg="strokeIconPaths.refresh" :size="13" svg-class="shrink-0 animate-spin text-slate-400" />
-                <span>初次连接中...预计智能体解析在{{ getSkillExpectedTime(skill) }}完成</span>
-              </div>
-              <div v-else class="skill-card-tags">
-                <span class="rounded-md bg-[#f1f1ef] px-2 py-1 text-xs leading-4 text-slate-600">{{ skillTypeLabels[skill.type] }}</span>
-                <span class="rounded-md bg-[#f1f1ef] px-2 py-1 text-xs leading-4 text-slate-600">{{ skill.usage }}</span>
-              </div>
-              <button v-if="skill.type === 'data' && skill.usage === '需登录' && !isSkillConnecting(skill)" type="button" class="skill-card-action" :disabled="authorizedSkillIds.includes(skill.id)" :aria-label="`${authorizedSkillIds.includes(skill.id) ? '已连接' : '连接'} ${skill.name}`" @click="connectSkill(skill)"><Icon :svg="strokeIconPaths.zap" :size="13" />{{ authorizedSkillIds.includes(skill.id) ? '已连接' : '连接系统' }}</button>
+
+            <div v-if="isSkillConnecting(skill)" class="mt-3 flex min-h-6 items-center gap-1.5 text-[11px] font-medium leading-4 text-slate-500">
+              <Icon :svg="strokeIconPaths.refresh" :size="13" svg-class="shrink-0 animate-spin text-slate-400" />
+              <span>初次连接中...预计智能体解析在{{ getSkillExpectedTime(skill) }}完成</span>
             </div>
-          </article>
+
+            <div v-else class="mt-3 flex flex-wrap items-center gap-2">
+              <span class="rounded-md bg-[#f1f1ef] px-2 py-1 text-xs leading-4 text-slate-600">
+                {{ skillTypeLabels[skill.type] }}
+              </span>
+              <span class="rounded-md bg-[#f1f1ef] px-2 py-1 text-xs leading-4 text-slate-600">
+                {{ skill.usage }}
+              </span>
+              <span
+                class="rounded-md px-2 py-1 text-xs font-medium leading-4"
+                :class="isSkillSelected(skill) ? 'bg-slate-900 text-white' : 'bg-[#f1f1ef] text-slate-600'"
+              >
+                {{ requiredMonitorSkillIds.includes(skill.id) ? '必选 · 状态流转' : isSkillSelected(skill) ? '已选择' : '未选择' }}
+              </span>
+            </div>
+          </button>
           </template>
         </div>
         <div v-else class="flex h-full min-h-[220px] flex-col items-center justify-center text-center">
@@ -787,53 +849,21 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <form class="project-completion-bar" @submit.prevent="goNext">
-        <label class="project-completion-label" for="project-name">
-          <span>项目名称</span><span id="project-name-requirement" class="text-xs font-normal text-red-700">必填</span>
-        </label>
-        <div class="project-name-field flex min-w-0 flex-1 items-center rounded-md border border-[#deded9] bg-[#fbfbfa] px-3 transition focus-within:border-[#4c8dff] focus-within:ring-2 focus-within:ring-blue-100">
-          <input
-            id="project-name"
-            ref="projectNameInput"
-            :value="projectName"
-            class="h-10 min-w-0 flex-1 bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400"
-            aria-label="项目名称"
-            aria-describedby="project-name-requirement"
-            required
-            placeholder="请填写项目名称（必填，最多20字）"
-            @input="handleProjectNameInput"
-          />
-          <span class="project-name-counter ml-3 text-xs" :class="projectNameLength >= maxProjectNameLength ? 'text-amber-600' : 'text-slate-400'">
-            {{ projectNameLength }}/{{ maxProjectNameLength }}
-          </span>
+      <div class="mx-5 mb-5 flex h-14 shrink-0 items-center justify-between gap-3 rounded-lg bg-white px-4 shadow-sm">
+        <div class="min-w-0 truncate text-xs text-slate-500">
+          {{ selectedSkills.length ? selectedSkills.map((skill) => skill.name).join('、') : '请选择项目技能' }}
         </div>
         <button
-          type="submit"
+          type="button"
           class="shrink-0 whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition"
           :class="canGoNext ? 'bg-slate-900 text-white hover:bg-slate-800' : 'cursor-not-allowed bg-slate-200 text-slate-400'"
           :disabled="!canGoNext"
+          @click="goNext"
         >
           完成
         </button>
-      </form>
+      </div>
     </section>
-
-    <AppDialog
-      v-if="viewingWechatSkill?.wechatSource"
-      :model-value="true"
-      :title="viewingWechatSkill.name"
-      width="580px"
-      @update:model-value="closeWechatDetails"
-    >
-      <WechatEmployeeDetails :source="viewingWechatSkill.wechatSource" />
-      <template #footer>
-        <div class="dialog-footer justify-end">
-          <div class="dialog-actions">
-            <button type="button" class="dialog-button" @click="closeWechatDetails">关闭</button>
-          </div>
-        </div>
-      </template>
-    </AppDialog>
 
     <AppDialog v-if="pendingLoginSkill" :model-value="true" :title="pendingLoginSkill.name" width="560px" @update:model-value="cancelSkillLogin">
         <div class="space-y-4">
@@ -928,22 +958,4 @@ onBeforeUnmount(() => {
   </div>
 </template>
 
-<style lang="scss" scoped>
-.project-completion-bar { display: flex; flex-shrink: 0; align-items: center; gap: 12px; margin: 16px 20px 20px; padding: 12px 16px; border-radius: 8px; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.1); }
-.project-completion-label { display: flex; flex-shrink: 0; align-items: center; gap: 6px; color: #475569; font-size: 12px; font-weight: 500; white-space: nowrap; }
-@media (max-width: 560px) {
-  .project-completion-bar { gap: 8px; padding: 10px; }
-  .project-completion-label { flex-direction: column; align-items: flex-start; gap: 0; }
-  .project-completion-bar .project-name-field { padding: 0 8px; }
-  .project-name-counter { display: none; }
-}
-.skill-card-footer { display: flex; align-items: flex-end; gap: 8px; margin-top: auto; padding-top: 12px; }
-.skill-card-tags { display: flex; flex: 1; flex-wrap: wrap; align-items: center; align-self: center; min-width: 0; gap: 6px; }
-.skill-card-tags > span { flex-shrink: 0; white-space: nowrap; }
-.skill-card-action { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; gap: 4px; height: 28px; margin-left: auto; padding: 0 9px; border: 1px solid #d8dde4; border-radius: 5px; background: #fff; color: #334155; font-size: 12px; font-weight: 500; line-height: 18px; white-space: nowrap; transition: background-color 150ms, border-color 150ms; }
-.skill-card-action:hover:not(:disabled) { border-color: #b7c2d0; background: #f4f6f8; }
-.skill-card-action:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
-.skill-card-action:disabled { cursor: default; color: #64748b; background: #f8fafc; }
-.skill-card-action.is-primary { border-color: #0f172a; background: #0f172a; color: #fff; }
-.skill-card-action.is-primary:hover:not(:disabled) { border-color: #334155; background: #334155; }
-</style>
+<style lang="scss" scoped></style>

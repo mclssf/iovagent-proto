@@ -1,71 +1,57 @@
-import { ensureMapSamples } from './views/Phase1/mapSamples';
-import { useLingdongSync } from './pinia/lingdongSync';
+import {monitoringConfig} from './views/Phase1/configBridge';
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
-import { defaultP1Config, usePhase1 } from './pinia/phase1';
-import { agentWorkData } from './pinia/agentWork';
-import { phaseSkills } from './views/Phase1/catalog';
-import { persistMonitoringProjects } from './views/Phase1/persistence';
 
 import App from './App.vue';
+import { useAgentDailyTasks } from './pinia/agentDailyTasks';
+import { useTransportV2 } from './pinia/transportV2';
+import { agentWorkData } from './pinia/agentWork';
 import { handleRouter } from './router';
 
 import './styles/tailwind.css';
 import './styles/dialogs.css';
-import './styles/selects.css';
 import 'animate.css';
+import './styles/version22.css';
 
 async function bootstrap(_namespace = 'iovagent') {
   const app = createApp(App);
   const router = handleRouter([]);
 
   app.use(createPinia());
-  const monitoring = usePhase1();
+  const transport = useTransportV2();
+  const storageKey = 'iovagent-v23-transport-1';
   try {
-    const saved = JSON.parse(localStorage.getItem('iovagent-transport-monitoring') || 'null');
-    if (saved?.schema === 1 && Array.isArray(saved.state?.orders) && saved.state?.configs && Array.isArray(saved.state.events) && Array.isArray(saved.state.anomalies) && Array.isArray(saved.state.logs)) monitoring.$patch(saved.state);
-  } catch { /* Keep a usable workspace when saved data is unavailable. */ }
-  monitoring.now = Date.now();
-  const demoConfig = monitoring.configs['MONITOR-EAST'];
-  if (demoConfig?.version === 1 && !demoConfig.selectedSkills.includes('p1-highway') && !demoConfig.selectedSkills.includes('p1-transfer')) {
-    demoConfig.selectedSkills.push('p1-highway', 'p1-transfer');
-    demoConfig.highway ??= { enabled: true };
-    demoConfig.transfer ??= { enabled: true, distanceMeters: 100, overlapMinutes: 30 };
-  }
-  for (const [projectId, config] of Object.entries(monitoring.configs)) {
-    const previousDefaults = config.version === 1 && config.selectedSkills.length === 5 && !config.selectedSkills.includes('p1-weather') && !config.weather?.enabled && !config.assessments?.parking.enabled && !config.assessments?.offline.enabled && !config.missingPass?.origin && !config.missingPass?.destination && config.parking.repeatMinutes === 15 && config.offline.repeatMinutes === 15 && config.deviation.repeatMinutes === 10 && config.lateDeparture.graceMinutes === 30 && config.lateArrival.graceMinutes === 30;
-    if (previousDefaults) monitoring.saveConfig(projectId, { ...defaultP1Config, version: config.version }, config.version);
-  }
-  monitoring.seed();
-  monitoring.tick();
-  const work = agentWorkData();
-  const syncSkills = () => {
-    for (const project of work.projects) {
-      const config = monitoring.configs[project.id];
-      if (config) {
-        const ids = [...(project.skillIds ?? []).filter(id => !phaseSkills.some(skill => skill.id === id)), ...config.selectedSkills];
-        if (JSON.stringify(project.skillIds) !== JSON.stringify(ids)) project.skillIds = ids;
+    const raw = localStorage.getItem(storageKey);
+    if (raw) {
+      const saved = JSON.parse(raw);
+      if (saved.schema === 1 && Array.isArray(saved.state?.orders) && saved.state?.customer?.policy?.loadingMode) {
+        const legacy=saved.state.places;
+        saved.state.pois ||= transport.pois.map(p=>({...p,categories:[...p.categories]}));
+        if(Array.isArray(legacy)) for(const p of legacy) if(!saved.state.pois.some((poi: {id:string;customerId:string})=>poi.id===p.id&&poi.customerId===p.customerId)) {
+          const roles=saved.state.orders.flatMap((o: {nodes:{name:string;role:string}[]})=>o.nodes.filter(n=>n.name===p.name).map(n=>n.role));
+          saved.state.pois.push({...p,count:0,categories:roles.includes('装货')?['装货地']:roles.includes('卸货')?['卸货地']:[]});
+        }
+        delete saved.state.places;transport.$patch(saved.state);
       }
     }
-  };
-  syncSkills();
-  persistMonitoringProjects(work.projects);
-  work.$subscribe((_mutation, state) => {
-    persistMonitoringProjects(state.projects);
-    for (const order of monitoring.orders) if (!state.projects.some(project => project.id === order.projectId)) monitoring.stop(order.id, '所属项目已删除，结束监听');
+  } catch { transport.logs.unshift('本地演示记录读取失败，使用初始样例'); }
+  transport.$subscribe((_mutation,state) => {
+    try { localStorage.setItem(storageKey,JSON.stringify({schema:1,state})); }
+    catch { /* Storage may be disabled; keep the current session usable. */ }
   }, { detached: true });
-  monitoring.$subscribe((_mutation, state) => {
-    syncSkills();
-    try { localStorage.setItem('iovagent-transport-monitoring', JSON.stringify({ schema: 1, state })); } catch { /* Active state remains available. */ }
-  }, { detached: true });
-  const inbound = useLingdongSync();
-  try { const saved=JSON.parse(localStorage.getItem('iovagent-lingdong-inbound-v260')||'null');if(saved?.schema===1&&saved.state&&typeof saved.state.defaultProjectId==='string'&&saved.state.records)inbound.$patch({...saved.state,busy:false}); } catch { /* Use initial inbound state. */ }
-  inbound.ensureDefault(work.projects);
-  const persistInbound=()=>{try{localStorage.setItem('iovagent-lingdong-inbound-v260',JSON.stringify({schema:1,state:inbound.$state}));}catch{/* Keep current session. */}};
-  inbound.$subscribe(persistInbound,{detached:true});
-  if(!inbound.lastSyncAt)inbound.syncLatest(work.projects);
-  persistInbound();
-  ensureMapSamples(work.projects);
+  transport.recoverAssessments();
+  transport.customer.policy={...transport.basePolicy(''),...transport.customer.policy};
+  for (const id of Object.keys(transport.projectCustomers)) { transport.projectPolicies[id] = { ...transport.basePolicy(id), ...transport.projectPolicies[id] }; }
+  const work=agentWorkData();
+  const projectsKey='iovagent-v23-projects-1';
+  try { const raw=localStorage.getItem(projectsKey); if(raw) { const saved=JSON.parse(raw); if(Array.isArray(saved.projects)&&saved.projects.every((p: {id?:string;name?:string})=>p.id&&p.name)) {work.projects=saved.projects; if(saved.projects.some((p: {id:string})=>p.id===saved.currentProjectId)) work.currentProjectId=saved.currentProjectId; } } } catch { /* Keep demo defaults if local data is unavailable. */ }
+  work.$subscribe((_mutation,state)=>{ try { localStorage.setItem(projectsKey,JSON.stringify({projects:state.projects,currentProjectId:state.currentProjectId})); } catch { /* The current session remains usable. */ } },{detached:true});
+  for (const project of work.projects) transport.initializeProjectPolicy(project.id, transport.projectCustomers[project.id] || 'ent-demo');
+  work.$subscribe(() => { for (const project of work.projects) transport.initializeProjectPolicy(project.id, transport.projectCustomers[project.id] || 'ent-demo'); }, { detached: true });
+  const tasks = useAgentDailyTasks();
+  try { const saved = JSON.parse(localStorage.getItem('iovagent-v23-tasks') || 'null'); if(Array.isArray(saved)) tasks.tasks=saved; } catch { /* retain usable defaults */ }
+  for(const project of work.projects){transport.ensureAssessmentTasks(project.id);project.skillIds=[...(project.skillIds||[]).filter(id=>!id.startsWith('p1-')),...monitoringConfig(transport.effective(project.id)).selectedSkills];}
+  tasks.$subscribe((_mutation,state)=>{try {localStorage.setItem('iovagent-v23-tasks',JSON.stringify(state.tasks));}catch{/* session remains usable */}}, {detached:true});
   app.use(router);
   app.mount('#app');
 }
