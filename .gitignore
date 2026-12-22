@@ -5,10 +5,9 @@ dist.zip
 *.tsbuildinfo
 .env.local
 .env.*.local
-docs/*
-!docs/PRODUCT_CONTEXT.md
-inputs
-outputs
 .env
 .env.*
 !.env.example
+docs
+inputs
+outputs

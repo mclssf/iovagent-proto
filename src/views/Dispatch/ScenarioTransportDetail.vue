@@ -1,5 +1,4 @@
 <script lang="ts" setup>
-import ReviewMarker from '@/views/PrototypeReview/ReviewMarker.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { convertGpsCoordinates, loadAMap, searchDrivingRoute, type AMapCoordinate } from '@/utils/amap';
@@ -9,6 +8,8 @@ import { stopForWaybill, type DispatchScenario, type ScenarioWaybill } from './d
 import './dispatch.css';
 import WaybillSummary from './WaybillSummary.vue';
 import DispatchDetailFields from './DispatchDetailFields.vue';
+import { poiLabel, usePoiDemo } from './poiDemo';
+import PoiRoute from './PoiRoute.vue';
 import TransportEventList from './TransportEventList.vue';
 import { useMonitoringDemo } from './monitoringDemo';
 
@@ -37,6 +38,7 @@ const stationMarkers: AMap.Marker[] = [];
 const riskMarkers: AMap.Marker[] = [];
 const eventPositions = new Map<string, AMapCoordinate>();
 
+const poi = usePoiDemo();
 const pickupStops = computed(() => props.dispatch.stops.filter(stop => stop.role === '提货'));
 const deliveryStops = computed(() => props.dispatch.stops.filter(stop => stop.role === '卸货'));
 const routeStops = computed(() => props.waybill
@@ -106,7 +108,8 @@ async function renderMap() {
   mapError.value = false;
   try {
     const amap = await loadAMap(['AMap.Driving', 'AMap.ToolBar']);
-    const positions = await convertGpsCoordinates(amap, [...routeStops.value.map(stop => stop.coordinate), ...(currentVehicle.value ? [currentVehicle.value.coordinate] : [])]);
+    const points = routeStops.value.map(stop => poi.resolve(props.dispatch.id, stop));
+    const positions = await Promise.all([...points.map(async point => point.mapCoordinate ? point.coordinate : (await convertGpsCoordinates(amap, [point.coordinate]))[0]), ...(currentVehicle.value ? [convertGpsCoordinates(amap, [currentVehicle.value.coordinate]).then(value => value[0])] : [])]);
     if (revision !== mapRevision || !mapRef.value) return;
     map = new amap.Map(mapRef.value, { center: positions[0], zoom: 7, viewMode: '2D', mapStyle: 'amap://styles/whitesmoke' });
     map.addControl(new amap.ToolBar({ position: 'RB' }));
@@ -114,9 +117,10 @@ async function renderMap() {
       const position = positions[index]!;
       const event = visibleEvents.value.find(item => item.kind === 'station' && item.place === stop.name);
       if (event) eventPositions.set(event.id, position);
+      const point = points[index]!;
       const completed = Boolean(event);
-      const marker = new amap.Marker({ position, anchor: 'center', content: dispatchMarkerContent(stop.role === '提货' ? '提' : '卸', completed ? stop.role === '提货' ? '#1765a3' : '#0b8b78' : '#94a3b8'), title: `${stop.name} · ${completed ? '已完成' : '未完成'}` });
-      marker.on('click', () => new amap.InfoWindow({ content: dispatchInfoContent(stop.name, fenceMapRows(visibleEvents.value, stop.name, stop.role === '提货' ? props.dispatch.plannedStart : props.dispatch.plannedEnd, props.dispatch.plate)), offset: new amap.Pixel(0, -35) }).open(map!, position));
+      const marker = new amap.Marker({ position, anchor: 'center', content: dispatchMarkerContent(stop.role === '提货' ? '提' : '卸', point.risk === '高风险' ? '#b91c1c' : point.risk === '低风险' ? '#a16207' : completed ? stop.role === '提货' ? '#1765a3' : '#0b8b78' : '#94a3b8'), title: `${poiLabel(point)} · ${completed ? '已完成' : '未完成'}` });
+      marker.on('click', () => new amap.InfoWindow({ content: dispatchInfoContent(poiLabel(point), fenceMapRows(visibleEvents.value, stop.name, stop.role === '提货' ? props.dispatch.plannedStart : props.dispatch.plannedEnd, props.dispatch.plate)), offset: new amap.Pixel(0, -35) }).open(map!, position));
       map!.add(marker);
       stationMarkers.push(marker);
     });
@@ -208,7 +212,7 @@ async function renderMap() {
     routeSummary.value = map ? '道路规划暂不可用' : '';
   }
 }
-watch(() => [props.dispatch.id, props.waybill?.id, props.dispatch.events.length, props.dispatch.status], renderMap);
+watch(() => [props.dispatch.id, props.waybill?.id, props.dispatch.events.length, props.dispatch.status, routeStops.value.map(stop => poi.edits[`${props.dispatch.id}:${stop.id}`])], renderMap);
 watch([showStations, showRisks], applyLayers);
 onMounted(renderMap);
 onBeforeUnmount(() => { mapRevision++; map?.destroy(); map = null; });
@@ -219,7 +223,7 @@ onBeforeUnmount(() => { mapRevision++; map?.destroy(); map = null; });
     <header class="dispatch-header dispatch-detail-header">
       <div v-if="waybill"><h1>运单详情</h1></div><div v-else class="dispatch-detail-content"><button v-if="route.query.tms !== '1'" class="dispatch-back" @click="router.push({ name: 'agent-work-dispatches' })">← 返回调度单列表</button><div class="dispatch-title-line"><h1>{{ dispatch.id }}</h1><span class="dispatch-tag" :class="dispatch.status === '已完成' ? 'success' : 'muted'">{{ dispatch.status }}</span><span v-if="dispatch.risk !== '无风险'" class="dispatch-tag warning">{{ dispatch.risk }}</span></div><p>监控窗口 {{ demo.windowFor(dispatch).start }}—{{ demo.windowFor(dispatch).end }}</p><DispatchDetailFields :dispatch="dispatch" /></div>
     </header>
-    <WaybillSummary v-if="waybill" :route="routeLabel" :waybill-id="waybill.id" :tags="[demo.statusForWaybill(dispatch, waybill.pickupId, waybill.deliveryId), demo.riskForWaybill(dispatch, waybill.pickupId, waybill.deliveryId)]" :plates="dispatch.plate" :drivers="dispatch.driver" :carrier="dispatch.carrier" :unregistered-plates="dispatch.unregisteredPlates" />
+    <WaybillSummary v-if="waybill" :route="routeLabel" :document-id="dispatch.id" :stops="routeStops" :waybill-id="waybill.id" :tags="[demo.statusForWaybill(dispatch, waybill.pickupId, waybill.deliveryId), demo.riskForWaybill(dispatch, waybill.pickupId, waybill.deliveryId)]" :plates="dispatch.plate" :drivers="dispatch.driver" :carrier="dispatch.carrier" :unregistered-plates="dispatch.unregisteredPlates" />
     <div class="dispatch-main-grid">
       <section class="dispatch-map-panel" :aria-label="waybill ? '运单轨迹地图' : '调度单轨迹地图'">
         <div class="dispatch-panel-head"><div><h2>地图路线</h2><small>{{ routeSummary || '高德道路规划' }} · 轨迹起点 {{ trackStart.at }}（{{ trackStart.source }}）</small></div></div>
@@ -228,22 +232,10 @@ onBeforeUnmount(() => { mapRevision++; map?.destroy(); map = null; });
         <div class="dispatch-map-legend"><span><i class="planned-route"></i>规划路线</span><template v-if="dispatch.status !== '待开始'"><span v-for="(plate, index) in dispatch.plate.split('、')" :key="plate"><i :class="index ? 'vehicle-b' : 'vehicle-a'"></i>{{ plate }} 实际轨迹</span></template><span><i class="station-done"></i>已完成装卸</span><span><i class="station-pending"></i>未完成装卸</span><label><input v-model="showStations" type="checkbox" />装卸货站点</label><label v-if="visibleEvents.some(event => event.kind !== 'station')"><input v-model="showRisks" type="checkbox" />运输事件</label><label><input v-model="showWatermark" type="checkbox" />显示水印</label></div>
       </section>
       <section class="dispatch-events-panel">
-        <nav class="dispatch-event-tabs">
-          <button :class="{ active: activeTab === 'events' }" @click="activeTab = 'events'">运输事件</button>
-          <button v-if="!waybill" :class="{ active: activeTab === 'waybills' }" @click="activeTab = 'waybills'">关联运单 <span>{{ dispatch.waybills.length }}</span></button>
-          <div v-if="!waybill" class="review-target review-detail-marker"><ReviewMarker change="dispatch" /></div>
-        </nav>
-        <TransportEventList v-if="activeTab === 'events'" :events="eventList" @select="id => { const event = visibleEvents.find(item => item.id === id); if (event) focusEvent(event); }" />
-        <div v-else-if="activeTab === 'waybills'" class="dispatch-waybill-tab"><div class="dispatch-waybill-search"><span>共 {{ visibleWaybills.length }} 条运单</span><input v-model="search" aria-label="搜索运单或地点" placeholder="搜索单号 / 提货地 / 卸货地" /></div><div class="dispatch-waybill-list"><article v-for="item in visibleWaybills" :key="item.id" class="dispatch-waybill-item"><div class="dispatch-waybill-item-main"><div><div class="dispatch-waybill-item-head"><strong>{{ item.id }}</strong><span class="dispatch-tag muted">{{ item.status }}</span></div><div class="dispatch-waybill-route"><span>{{ stopForWaybill(dispatch, item.pickupId)?.name }}</span><b>→</b><span>{{ stopForWaybill(dispatch, item.deliveryId)?.name }}</span></div></div><div class="dispatch-waybill-actions"><button @click="openWaybill(item.id)">查看运单</button></div></div></article></div></div>
+        <nav class="dispatch-event-tabs"><button data-review-events :class="{ active: activeTab === 'events' }" @click="activeTab = 'events'">运输事件</button><button v-if="!waybill" :class="{ active: activeTab === 'waybills' }" @click="activeTab = 'waybills'">关联运单 <span>{{ dispatch.waybills.length }}</span></button></nav>
+        <TransportEventList v-if="activeTab === 'events'" :events="eventList" :document-id="dispatch.id" :stops="routeStops" @select="id => { const event = visibleEvents.find(item => item.id === id); if (event) focusEvent(event); }" />
+        <div v-else-if="activeTab === 'waybills'" class="dispatch-waybill-tab"><div class="dispatch-waybill-search"><span>共 {{ visibleWaybills.length }} 条运单</span><input v-model="search" aria-label="搜索运单或地点" placeholder="搜索单号 / 提货地 / 卸货地" /></div><div class="dispatch-waybill-list"><article v-for="item in visibleWaybills" :key="item.id" class="dispatch-waybill-item"><div class="dispatch-waybill-item-main"><div><div class="dispatch-waybill-item-head"><strong>{{ item.id }}</strong><span class="dispatch-tag muted">{{ item.status }}</span></div><div class="dispatch-waybill-route"><PoiRoute :document-id="dispatch.id" :stops="dispatch.stops.filter(stop => [item.pickupId, item.deliveryId].includes(stop.id))" /></div></div><div class="dispatch-waybill-actions"><button @click="openWaybill(item.id)">查看运单</button></div></div></article></div></div>
       </section>
     </div>
   </div>
 </template>
-
-<style scoped>
-.review-detail-marker { margin-left: auto; width: 0; }
-.review-detail-marker:has(> .review-marker) { outline: 0; box-shadow: none; }
-.review-detail-marker:has(> .review-marker) :deep(.review-marker) { inset: 50% 7px auto auto; transform: translateY(-50%); }
-.dispatch-event-tabs:has(.review-detail-marker > .review-marker) { outline: 2px solid #047857; outline-offset: -2px; }
-.dispatch-event-tabs:has(.review-detail-marker.review-located) { outline-width: 3px; }
-</style>

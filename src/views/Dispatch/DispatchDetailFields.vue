@@ -1,14 +1,9 @@
 <script lang="ts" setup>
-import { computed } from 'vue';
-import { ElPopover } from 'element-plus';
+import PoiRoute from './PoiRoute.vue';
 import type { DispatchScenario } from './dispatchScenarios';
 import VehicleDriverList from './VehicleDriverList.vue';
 
-const props = defineProps<{ dispatch: DispatchScenario }>();
-const pickupStops = computed(() => props.dispatch.stops.filter(stop => stop.role === '提货'));
-const deliveryStops = computed(() => props.dispatch.stops.filter(stop => stop.role === '卸货'));
-const pickupCities = computed(() => [...new Set(pickupStops.value.map(stop => stop.city))].join('、'));
-const deliveryCities = computed(() => [...new Set(deliveryStops.value.map(stop => stop.city))].join('、'));
+defineProps<{ dispatch: DispatchScenario }>();
 </script>
 
 <template>
@@ -16,17 +11,7 @@ const deliveryCities = computed(() => [...new Set(deliveryStops.value.map(stop =
     <div class="dispatch-detail-field">
       <dt>线路</dt>
       <dd class="dispatch-detail-route">
-        <span>{{ pickupCities || '—' }}</span>
-        <ElPopover trigger="click" placement="bottom-start" :width="250">
-          <template #reference><button type="button" class="dispatch-stop-count" :aria-label="`查看${dispatch.id}提货地点`">（{{ pickupStops.length }} 处）</button></template>
-          <div class="dispatch-stop-popover"><strong>提货地点</strong><ul><li v-for="stop in pickupStops" :key="stop.id">{{ stop.name }}</li></ul></div>
-        </ElPopover>
-        <b aria-hidden="true">→</b>
-        <span>{{ deliveryCities || '—' }}</span>
-        <ElPopover trigger="click" placement="bottom-start" :width="250">
-          <template #reference><button type="button" class="dispatch-stop-count" :aria-label="`查看${dispatch.id}卸货地点`">（{{ deliveryStops.length }} 处）</button></template>
-          <div class="dispatch-stop-popover"><strong>卸货地点</strong><ul><li v-for="stop in deliveryStops" :key="stop.id">{{ stop.name }}</li></ul></div>
-        </ElPopover>
+        <PoiRoute review :document-id="dispatch.id" :stops="dispatch.stops" />
       </dd>
     </div>
     <div class="dispatch-detail-field"><dt>车牌号 / 司机</dt><dd><VehicleDriverList :plates="dispatch.plate" :drivers="dispatch.driver" :unregistered-plates="dispatch.unregisteredPlates" /></dd></div>

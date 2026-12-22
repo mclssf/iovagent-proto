@@ -11,6 +11,9 @@ import { commonSkillGroups, useAgentOpsStore } from '@/pinia/agentOps';
 import type { AgentCallableSkill, CommonSkillGroup, ManagedSkill, SkillCategory } from '@/pinia/agentOps';
 import { dataEmployeeSkillGroup } from '@/pinia/dataEmployeeSkills';
 import type { DataEmployeeSkill as DataEmployee, LoginType } from '@/pinia/dataEmployeeSkills';
+import WechatEmployeeDetails from './AgentWork/component/wechatEmployeeDetails.comp.vue';
+import HumanReview from './DigitalHumans/ReviewView.vue';
+import { useDigitalHumans } from '@/pinia/digitalHumans';
 import ToolManagement from './AgentOps/ToolManagement.vue';
 import AgentManagement from './AgentOps/AgentManagement.vue';
 import CustomerAgentManagement from './AgentOps/CustomerAgentManagement.vue';
@@ -18,7 +21,7 @@ import type { CustomerAgentTarget } from '@/pinia/customerAgents';
 
 import { strokeIconPaths } from './AgentWork/strokeIconPaths';
 
-type ConfigTab = 'employees' | 'skills' | 'tmsCustomers' | 'tools' | 'agents' | 'customers';
+type ConfigTab = 'humanReview' | 'employees' | 'skills' | 'tmsCustomers' | 'tools' | 'agents' | 'customers';
 
 interface ValidationResult {
   checkedAt: string;
@@ -32,6 +35,8 @@ const store = agentWorkData();
 const opsStore = useAgentOpsStore();
 const { skills: managedSkills, tools: managedTools, dataEmployeeSkills: dataEmployees } = storeToRefs(opsStore);
 const activeTab = ref<ConfigTab>('customers');
+const viewedWechat = ref<DataEmployee>();
+const humans = useDigitalHumans();
 const agentConfigPageOpen = ref(false);
 const customerToEdit = ref<CustomerAgentTarget>();
 const agentToEdit = ref('');
@@ -107,6 +112,7 @@ const menuItems = computed<Array<{ badge?: number; desc: string; icon: string; i
   { id: 'agents', label: 'Agent 管理', desc: 'System Prompt、默认能力配置', icon: strokeIconPaths.bot },
   { id: 'tools', label: 'Tool 管理', desc: 'MCP 服务、内置API工具、加载范围', icon: strokeIconPaths.waypoints },
   { id: 'skills', label: 'Skill 管理', desc: '通用技能、分组、私有工具', icon: strokeIconPaths.settings },
+  { id: 'humanReview', label: '页面发布', desc: '客户页面审核、发布与下线', icon: strokeIconPaths.panels, badge: humans.list.filter(item => item.stage === '已提交').length },
 ]);
 const skillCategoryOptions: Array<'全部' | SkillCategory> = ['全部', '在途专家', '经营分析参谋', '运营助手', '运力与货源'];
 
@@ -167,6 +173,7 @@ function resetValidationForm() {
 
 function openValidationModal(employee: DataEmployee) {
   showSkill(employee);
+  if (employee.wechatSource) { viewedWechat.value = employee; return; }
   validatingEmployee.value = employee;
   resetValidationForm();
   isValidationModalOpen.value = true;
@@ -628,10 +635,17 @@ function markTmsCustomerProcessed(customerId: string) {
                 >
                   <td class="px-4 py-4 align-middle">
                     <div class="font-medium text-slate-950">{{ employee.name }}</div>
-                    <div class="mt-1 max-w-[300px] truncate text-xs text-slate-500">{{ employee.description || '暂无描述' }}</div>
-                    <div class="mt-2 max-w-[400px] truncate font-mono text-xs text-slate-500">{{ employee.loginUrl }}</div>
+                    <div class="mt-1 max-w-[300px] text-xs text-slate-500" :class="employee.wechatSource ? 'break-words' : 'truncate'">{{ employee.description || '暂无描述' }}</div>
+                    <p v-if="employee.wechatSource" class="mt-2 break-words text-xs text-slate-500">
+                      {{ employee.wechatSource.groupName }} · {{ employee.wechatSource.enterpriseName }}
+                    </p>
+                    <div v-else class="mt-2 max-w-[400px] truncate font-mono text-xs text-slate-500">{{ employee.loginUrl }}</div>
                     <div class="mt-2 flex flex-wrap items-center gap-1.5">
-                      <span class="inline-flex rounded-md border px-2 py-0.5 text-xs font-medium" :class="loginTypeClass(employee.loginType)">{{ employee.loginType }}</span>
+                      <span v-if="employee.wechatSource" class="rounded-md px-2 py-0.5 text-xs font-medium"
+                        :class="employee.wechatSource.onlineStatus === 'online' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'">
+                        {{ employee.wechatSource.onlineStatus === 'online' ? '微信在线' : '微信离线' }}
+                      </span>
+                      <span v-else class="inline-flex rounded-md border px-2 py-0.5 text-xs font-medium" :class="loginTypeClass(employee.loginType)">{{ employee.loginType }}</span>
                       <span class="inline-flex max-w-[230px] truncate rounded-md border border-[#deded9] bg-white px-2 py-0.5 text-xs text-slate-600" :title="employee.group">
                         {{ employee.group }}
                       </span>
@@ -639,7 +653,11 @@ function markTmsCustomerProcessed(customerId: string) {
                     </div>
                   </td>
                   <td class="px-4 py-4 align-middle">
-                    <div class="flex flex-wrap items-center gap-2">
+                    <div v-if="employee.wechatSource" class="flex flex-wrap items-center gap-2">
+                      <button type="button" class="rounded-md border border-[#deded9] px-2 py-1 text-xs hover:bg-white"
+                        :aria-label="`查看绑定：${employee.wechatSource.groupName}`" @click.stop="openValidationModal(employee)">查看绑定</button>
+                    </div>
+                    <div v-else class="flex flex-wrap items-center gap-2">
                       <button type="button" class="rounded-md border border-[#deded9] px-2 py-1 text-xs hover:bg-white" @click.stop="openEditEmployeeModal(employee)">
                         编辑
                       </button>
@@ -673,7 +691,10 @@ function markTmsCustomerProcessed(customerId: string) {
               <span class="truncate font-mono text-slate-700">{{ selectedEmployee.skillFileName }}</span>
             </div>
           </div>
-          <pre class="min-h-0 flex-1 overflow-auto whitespace-pre-wrap bg-[#fbfbfa] p-4 text-xs leading-5 text-slate-700">{{ selectedEmployee.skillContent }}</pre>
+          <div v-if="selectedEmployee.wechatSource" class="min-h-0 flex-1 overflow-auto bg-[#fbfbfa] p-4">
+            <WechatEmployeeDetails :source="selectedEmployee.wechatSource" />
+          </div>
+          <pre v-else class="min-h-0 flex-1 overflow-auto whitespace-pre-wrap bg-[#fbfbfa] p-4 text-xs leading-5 text-slate-700">{{ selectedEmployee.skillContent }}</pre>
         </aside>
       </section>
 
@@ -766,6 +787,7 @@ function markTmsCustomerProcessed(customerId: string) {
           </div>
         </section>
 
+        <HumanReview v-else-if="activeTab === 'humanReview'" />
         <CustomerAgentManagement v-else-if="activeTab === 'customers'" :initial-target="customerToEdit" @edit-agent-default="editAgentDefault" @editing-change="updateAgentEditing" />
         <AgentManagement v-else-if="activeTab === 'agents'" :initial-agent-id="agentToEdit" @editing-change="updateAgentEditing" @manage-customers="activeTab = 'customers'" />
         <ToolManagement v-else-if="activeTab === 'tools'" @edit-skill="editSkillFromTool" @edit-customer-agent="editCustomerAgentFromTool" />
@@ -1118,6 +1140,10 @@ function markTmsCustomerProcessed(customerId: string) {
             {{ employeeFormConfirmText }}
           </button>
         </div></template>
+    </AppDialog>
+    <AppDialog v-if="viewedWechat?.wechatSource" :model-value="true" title="群消息录单员" width="620px" @update:model-value="viewedWechat = undefined">
+      <WechatEmployeeDetails :source="viewedWechat.wechatSource" />
+      <template #footer><button type="button" class="dialog-button" @click="viewedWechat = undefined">关闭</button></template>
     </AppDialog>
   </div>
 </template>

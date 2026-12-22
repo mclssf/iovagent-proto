@@ -34,6 +34,7 @@ const detailBlockedText = computed(() => route.params.dispatchId === 'D261030071
 const dispatchMode = computed(() => 'transfer' as const);
 const pickup = computed(() => stops.find(item => item.id === dispatchWaybill.value?.pickupId));
 const delivery = computed(() => stops.find(item => item.id === dispatchWaybill.value?.deliveryId));
+const waybillStops = computed(() => [pickup.value, delivery.value].filter(stop => stop !== undefined));
 const eventDisplayMode = ref<'detailed' | 'compact'>('detailed');
 const selectedDispatchEvent = ref('');
 const tollNames = ref<Record<string, string>>({});
@@ -525,7 +526,8 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
-      <WaybillSummary :route="waybillRoute" :waybill-id="dispatchWaybill?.id ?? currentOrder.id" :tags="waybillTags" :plates="waybillPlates" :drivers="waybillDrivers" :carrier="waybillCarrier" :unregistered-plates="unregisteredPlates" />
+      <WaybillSummary :route="waybillRoute" :waybill-id="dispatchWaybill?.id ?? currentOrder.id" :tags="waybillTags" :plates="waybillPlates" :drivers="waybillDrivers" :carrier="waybillCarrier" :unregistered-plates="unregisteredPlates"
+        :document-id="dispatchWaybill ? dispatchId : undefined" :stops="waybillStops" />
     </div>
     <div class="detail-content-grid grid h-0 flex-1 grid-cols-[1.15fr_0.85fr] gap-4">
       <div class="flex h-full flex-col overflow-hidden rounded-md border border-[#deded9] bg-white">
@@ -556,7 +558,9 @@ onBeforeUnmount(() => {
         <div v-if="dispatchWaybill" class="dispatch-map-legend" aria-label="地图显示内容"><span><i class="planned-route"></i>规划路线</span><span><i class="vehicle-a"></i>{{ vehiclePlates.A }} 实际轨迹</span><span><i class="vehicle-b"></i>{{ vehiclePlates.B }} 实际轨迹</span><span><i class="gap"></i>轨迹缺失补齐</span><label><input v-model="dispatchMapLayers.stations" type="checkbox" />装卸货站点</label><label><input v-model="dispatchMapLayers.highwayIn" type="checkbox" /><i class="event-highway"></i>上高速</label><label><input v-model="dispatchMapLayers.highwayOut" type="checkbox" /><i class="event-highway"></i>下高速</label><label><input v-model="dispatchMapLayers.gap" type="checkbox" /><i class="event-gap"></i>轨迹缺失</label><label><input v-model="dispatchMapLayers.deviation" type="checkbox" /><i class="event-deviation"></i>轨迹偏移</label><label><input v-model="dispatchMapLayers.transfer" type="checkbox" /><i class="event-transfer"></i>换车识别</label><label><input v-model="showWatermark" type="checkbox" />显示水印</label></div>
         <div v-else class="dispatch-map-legend" aria-label="地图图例"><span><i class="planned-route"></i>高德规划路线</span><span><i class="vehicle-a"></i>实际轨迹</span><span v-if="currentOrder.id === 'WB20260509001'"><i class="event-deviation"></i>轨迹偏移超过 500 米</span><span><i class="gap"></i>轨迹风险段</span><span><i class="event-highway"></i>停车与车辆事件</span><label><input v-model="showWatermark" type="checkbox" />显示水印</label></div>
       </div>
-      <div class="flex h-full flex-col overflow-hidden rounded-md border border-[#deded9] bg-white"><TransportEventList :events="eventList" @select="selectTransportEvent" /></div>
+      <div class="flex h-full flex-col overflow-hidden rounded-md border border-[#deded9] bg-white">
+        <TransportEventList :events="eventList" :document-id="dispatchWaybill ? dispatchId : undefined" :stops="waybillStops" @select="selectTransportEvent" />
+      </div>
     </div>
   </div>
   <ElDialog :model-value="!!editingStage" title="更新节点时间" width="460px" style="max-width: calc(100vw - 32px)" :close-on-click-modal="false" @close="editingStage = null">

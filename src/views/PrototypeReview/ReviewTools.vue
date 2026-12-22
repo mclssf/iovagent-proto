@@ -67,11 +67,20 @@ async function findChange(id: ChangeId) {
   const existing = findVisible(selector);
   if (existing) return existing;
 
-  if (id === 'highway' || id === 'transfer') {
+  if (id === 'merge' || id === 'sync') {
     findVisible('[data-review-monitor]')?.click();
     await nextTick();
     if (!findVisible(selector)) {
       findVisible('[data-review-task-list]')?.dispatchEvent(new Event('review-show-tasks'));
+    }
+  }
+  if (id === 'missedStop' || id === 'confirmLocation') {
+    findVisible('[data-review-events]')?.click();
+    await nextTick();
+    if (id === 'confirmLocation') {
+      const eventAction = findVisible('[data-review-open-event]');
+      if (eventAction) eventAction.click();
+      else findVisible('[data-review-editable]')?.dispatchEvent(new Event('review-open-location'));
     }
   }
   await nextTick();
@@ -101,7 +110,7 @@ async function locateChange(id: ChangeId) {
     highlighted?.classList.add('review-located');
     highlightTimer = setTimeout(clearHighlight, 2400);
     marker.scrollIntoView({ block: 'center', inline: 'nearest' });
-    const control = highlighted?.querySelector<HTMLElement>('button:not(.review-marker), input');
+    const control = highlighted?.querySelector<HTMLElement>('[data-review-location-action], [data-review-open-event], .poi-flag, .poi-address');
     (control ?? marker).focus({ preventScroll: true });
   } catch {
     locationError.value = '暂时无法定位，请重试。';

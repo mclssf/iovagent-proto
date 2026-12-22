@@ -15,12 +15,13 @@ if (showChanges) watch(showChanges, visible => { if (!visible) open.value = fals
     v-if="showChanges"
     v-model:visible="open"
     trigger="click"
-    placement="left-start"
+    :placement="change === 'confirmLocation' ? 'top-end' : 'left-start'"
     :width="340"
     :popper-class="changes[change].kind === '新增'
       ? 'prototype-change-popover prototype-change-popover-new'
       : 'prototype-change-popover'"
     :persistent="false"
+    :teleported="change !== 'confirmLocation'"
   >
     <template #reference>
       <button

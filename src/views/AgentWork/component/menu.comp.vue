@@ -1,316 +1,90 @@
 <script lang="ts" setup>
-import { useTransportV2 } from '@/pinia/transportV2';
-const transport = useTransportV2();
-import type { ChatMessage, PageId, Project } from '../interface';
-
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-
+import { ElMessageBox } from 'element-plus';
 import { Icon } from '@packages/icon';
-import { storeToRefs } from 'pinia';
 
 import { agentWorkData } from '@/pinia/agentWork';
 import { useAgentDailyTasks } from '@/pinia/agentDailyTasks';
+import { useTransportV2 } from '@/pinia/transportV2';
 import { removeToken } from '@/utils/auth';
 
+import { useMyHumans } from '@/views/DigitalHumans/access';
+import EmployeeAvatar from '@/views/DigitalEmployees/EmployeeAvatar.vue';
+import { roles } from '@/views/DigitalEmployees/catalog';
+import { employeeStatus, useEmployeeSessions } from '@/views/DigitalEmployees/session';
+
+import type { AgentConversation, PageId, Project } from '../interface';
 import { strokeIconPaths } from '../strokeIconPaths';
 import { agentWorkRouteName } from '../useAgentWorkNav';
 import { badgeToneClass, projectStatusTone } from '../utils';
 
 const store = agentWorkData();
 const dailyTasks = useAgentDailyTasks();
-const { projects, recentConversations } = storeToRefs(store);
+const transport = useTransportV2();
+const { installed, installedEdition } = useMyHumans();
+const employees = useEmployeeSessions();
 const route = useRoute();
 const router = useRouter();
 const isUserMenuOpen = ref(false);
-const expandedProjectId = ref(store.currentProjectId);
-const editingConversationId = ref('');
-const editingConversationTitle = ref('');
-const conversationTitleInputRef = ref<HTMLInputElement | HTMLInputElement[] | null>(null);
+const featuresOpen = ref(true);
+const humansOpen = ref(true);
+watch(() => store.currentProjectId, projectId => employees.prepareSidebarDemo(projectId), { immediate: true });
+const summoned = computed(() => roles.flatMap(role => {
+  const session = employees.projects[store.currentProjectId]?.[role.id];
+  return session ? [{ ...role, status: employeeStatus(role.id, session), unread: session.unread ?? 0 }] : [];
+}));
+const employeeUnread = computed(() => summoned.value.reduce((total, role) => total + role.unread, 0));
+const publishedHumans = computed(() => installed.value.flatMap(person => {
+  const design = installedEdition(person)?.design;
+  return design ? [{ id: person.id, name: design.name, icon: design.boards[0]?.kind }] : [];
+}));
+const activeEmployee = computed(() => route.name === agentWorkRouteName.digitalEmployees ? route.query.role : null);
+watch([activeEmployee, () => route.name], ([employee, page]) => {
+  if (employee || page === 'agent-work-installed-human') humansOpen.value = true;
+});
 
 const currentUserName = computed(
   () => localStorage.getItem('iovagent_login_user') || import.meta.env.VITE_APP_DEFAULT_LOGIN_USERNAME || '演示用户',
 );
+const currentProject = computed(() => store.currentProject);
+const projectSummary = computed(() => {
+  if (!currentProject.value) return '';
+  const id = currentProject.value.id;
+  if (id === 'P-HX') return '10 单 · 2 提 2 卸';
+  const orders = transport.orders.filter(order => order.projectId === id);
+  const flagged = orders.filter(order => order.facts.some(fact => ['异常', '待复核', '预警'].includes(fact.verdict)));
+  return `${orders.length} 单 · ${flagged.length} 异常运单`;
+});
 
-const publicNavs: { icon: string; id: PageId; label: string }[] = [
-  { id: 'dailyTasks', label: '做任务', icon: strokeIconPaths.alarmClock },
+const primaryNav = [
+  { id: 'agent', label: '新对话', icon: strokeIconPaths.plus },
   { id: 'knowledgeBase', label: '我的知识库', icon: strokeIconPaths.book },
-  { id: 'downloads', label: '下载', icon: strokeIconPaths.download },
-];
+  { id: 'humans', label: '我的数字人', icon: strokeIconPaths.bot },
+  { id: 'dailyTasks', label: '做任务', icon: strokeIconPaths.fileText },
+] satisfies { icon: string; id: PageId; label: string }[];
+
 const personalTaskUnreadCount = computed(() =>
   dailyTasks.tasks
-    .filter((task) => !task.projectId)
+    .filter(task => !task.projectId)
     .reduce((total, task) => total + (dailyTasks.unreadResultsByTask[task.id] ?? 0), 0),
 );
-
-interface KnowledgeBaseConversationCase {
-  icon: string;
-  id: string;
-  messages: ChatMessage[];
-  title: string;
-}
-
-const kbConversationCases: KnowledgeBaseConversationCase[] = [
-  {
-    id: 'KB-CASE-001',
-    title: '货损赔付需要哪些材料',
-    icon: strokeIconPaths.msg,
-    messages: [
-      { role: 'user', text: '货损赔付需要哪些材料，赔付比例是多少？' },
-      {
-        role: 'agent',
-        text: `根据《货损货差赔付标准》第 3.2 条，当运输过程中发生货物损坏、短缺或延误时，承运方需启动赔付流程。赔付申请材料主要包括四部分：一是原始运单及签收凭证，用于证明运输合同关系和货物交付状态；二是货物异常现场照片，需清晰展示受损部位、包装状态及车牌信息；三是货值证明，如发票、采购合同或报价单，用于核定实际损失金额；四是第三方检验报告，当货值较高或责任存在争议时，需由具备资质的检验机构出具。[1]\n\n赔付比例方面，标准规定在承运方全责情况下，可赔付实际损失的 80%–95%，具体比例根据货物类别、保价金额及合同条款综合确定。若托运方已购买足额保价运输，则按保价金额与实际损失较低者赔付；未保价货物通常按运费 3–7 倍或约定限额赔付，但最高不超过实际损失。[2] 对于冷链、危险品等特殊货物，赔付比例和举证要求会在专项条款中进一步细化，建议在发起赔付前仔细核对合同附件。[3]\n\n审批流程上，运营人员需在异常确认后 24 小时内提交初审材料，财务与法务分别在 2 个工作日内完成金额复核和责任认定，最终赔付方案由运营负责人审批后执行。[4] 若承运商对责任认定有异议，可在收到赔付通知后 5 个工作日内提交复议申请，并补充新的证据材料。[5]`,
-        sources: [
-          { name: '货损货差赔付标准.pdf', summary: '货物损坏、短缺、延误的赔付比例、举证要求和审批流程。', format: 'PDF' },
-          { name: '运输合同模板_通用版.docx', summary: '标准运输合同条款，包含责任边界、异常责任和结算规则。', format: 'Word' },
-          { name: '冷链到货时效管理规范.docx', summary: '冷链城配线路的时效要求、温控异常处理及到货确认标准。', format: 'Word' },
-          { name: '在途异常处理SOP_V3.2.pdf', summary: '定义异常停车、轨迹造假、非计划经停等场景的处理流程、责任人和升级规则。', format: 'PDF' },
-          { name: '承运商服务等级协议SLA.pdf', summary: '不同等级承运商的服务承诺、违约责任和赔付上限。', format: 'PDF' },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'KB-CASE-002',
-    title: '非目的地物流园长停处置',
-    icon: strokeIconPaths.msg,
-    messages: [
-      { role: 'user', text: '发现车辆在非目的地物流园长停，应该怎么处理？' },
-      {
-        role: 'agent',
-        text: `参考《在途异常处理SOP》第 5 条，当系统识别到车辆在非目的地物流园或货场长时间停靠，且停靠时长超过阈值（默认 60 分钟）时，会自动标记为高风险异常停车。运营人员需在 30 分钟内联系司机核实原因，要求司机提供现场照片、货物封签状态及停靠点 POI 信息，并同步承运商调度进行复核。[1]\n\n处置动作分为三步：第一步，通过智能体或 TMS 确认该停靠点是否为客户授权的中转仓、临时卸货点或维修点；第二步，若未经授权，要求司机说明原因并保留通话录音、微信记录等证据；第三步，根据风险等级决定是否升级至安全部门或客户侧进行人工介入。[2] 对于频繁出现非计划经停的线路或承运商，应纳入重点监控名单，并在月度考核中扣分。[3]\n\n典型案例方面，《皖K55821第三方中转仓经停案例》详细复盘了合肥仓→南京仓线路中，车辆在第三方中转仓非合同经停 73 分钟的处置过程。该案例显示，运营通过 GPS 轨迹、司机电话和现场照片三方交叉验证，最终确认存在倒货风险，并对承运商进行了处罚和整改要求。[4]\n\n此外，《车辆GPS轨迹真实性校验规范》指出，当异常停车伴随 GPS 断点、速度跳变或点火状态不一致时，需高度警惕轨迹造假风险，应启动轨迹真实性复核并保留证据链。[5] 对于危化品、冷链等特殊货物，非计划经停还可能触发温控异常或安全合规风险，需按专项预案处理。[6]\n\n从合同管理角度看，《运输合同模板_通用版》明确了异常责任和费用扣款条款，可作为非计划经停追责的依据。[7] 日常监控中，《华东干线在途监控日报模板》提供了异常运单汇总字段，便于运营每日复核重点车辆。[8]`,
-        sources: [
-          { name: '在途异常处理SOP_V3.2.pdf', summary: '定义异常停车、轨迹造假、非计划经停等场景的处理流程、责任人和升级规则。', format: 'PDF' },
-          { name: '皖K55821第三方中转仓经停案例.pdf', summary: '合肥仓→南京仓线路中，车辆在第三方中转仓非合同经停的处置与复盘。', format: 'PDF' },
-          { name: '承运商履约考核办法_2026Q3.docx', summary: '承运商KPI指标、评分规则、奖惩标准及月度考核输出模板。', format: 'Word' },
-          { name: '非目的地物流园长停处置细则.pdf', summary: '非计划停靠点的识别规则、处置动作和升级流程。', format: 'PDF' },
-          { name: '车辆GPS轨迹真实性校验规范.pdf', summary: 'GPS断点、速度跳变、点火状态不一致等异常识别方法。', format: 'PDF' },
-          { name: '冷链到货时效管理规范.docx', summary: '冷链城配线路的时效要求、温控异常处理及到货确认标准。', format: 'Word' },
-          { name: '运输合同模板_通用版.docx', summary: '标准运输合同条款，包含责任边界、异常责任和结算规则。', format: 'Word' },
-          { name: '华东干线在途监控日报模板.xlsx', summary: '日报字段、统计口径及异常运单汇总模板。', format: 'Excel' },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'KB-CASE-003',
-    title: '承运商月度考核指标',
-    icon: strokeIconPaths.msg,
-    messages: [
-      { role: 'user', text: '承运商月度考核主要看哪些指标？' },
-      {
-        role: 'agent',
-        text: `依据《承运商履约考核办法》第 2 章，承运商月度考核采用百分制，核心指标包括五大类：一是到货准时率，权重 30%，按实际到达时间与合同约定的偏差计算；二是异常率，权重 25%，包括异常停车、轨迹造假、货损货差等事件的发生频次；三是轨迹完整率，权重 20%，考核 GPS 在线时长、定位连续性和数据回传及时性；四是客户投诉率，权重 15%，以客户主动投诉次数除以总运单量计算；五是回单及时率，权重 10%，考核签收单据回传速度。[1]\n\n评分规则上，每个指标设置目标值、警戒值和红线值。达到目标值得满分，介于警戒值与目标值之间按比例扣分，低于警戒值不得分，触及红线值则当月考核直接降级。[2] 考核结果与奖惩直接挂钩：月度评分 90 分以上为 A 级，可获得优先派单权和奖励系数；80–89 分为 B 级，正常结算；70–79 分为 C 级，触发整改通知并限制新线路分配；70 分以下为 D 级，暂停合作并启动清退评估。[3]\n\n数据输出方面，系统每月自动生成《承运商月度考核报告》，包含各指标得分、环比变化、异常事件明细及改进建议。报告模板和字段定义可参考《承运商履约考核办法》附件。[4] 对于连续两个月评为 C 级或当月评为 D 级的承运商，运营部门需组织专项复盘会议，并形成书面整改计划。[5]\n\n需要特别说明的是，不同业务类型（如干线、城配、冷链、大件）的指标权重和阈值会有所差异，具体以项目级 SLA 为准。[6]`,
-        sources: [
-          { name: '承运商履约考核办法_2026Q3.docx', summary: '承运商KPI指标、评分规则、奖惩标准及月度考核输出模板。', format: 'Word' },
-          { name: '承运商服务等级协议SLA.pdf', summary: '不同等级承运商的服务承诺、违约责任和赔付上限。', format: 'PDF' },
-          { name: '在途异常处理SOP_V3.2.pdf', summary: '定义异常停车、轨迹造假、非计划经停等场景的处理流程、责任人和升级规则。', format: 'PDF' },
-          { name: '华东干线在途监控日报模板.xlsx', summary: '日报字段、统计口径及异常运单汇总模板。', format: 'Excel' },
-          { name: '在途异常事件分类与编码.xlsx', summary: '异常事件分类、编码规则及关联责任方定义。', format: 'Excel' },
-          { name: '运输合同模板_通用版.docx', summary: '标准运输合同条款，包含责任边界、异常责任和结算规则。', format: 'Word' },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'KB-CASE-004',
-    title: '@案例库 轨迹造假处罚',
-    icon: strokeIconPaths.msg,
-    messages: [
-      { role: 'user', text: '@案例库 帮我找一下轨迹造假的处罚案例' },
-      {
-        role: 'agent',
-        text: `仅在"案例库"文件夹下检索，找到 3 个轨迹造假相关处罚案例。其中最典型的是《沪A12345轨迹造假复核案例》：该车在执行上海工厂→广州仓运输任务时，GPS 出现多个断点，速度曲线存在异常跳变，且点火状态与定位连续性不一致。系统判定为轨迹可信度异常后，运营启动轨迹真实性复核，收集了行车记录仪片段、高速通行记录和司机通话录音，最终确认存在轨迹补传和设备离车嫌疑。[1]\n\n处罚结果方面，承运商被认定为严重违约，当月考核直接评为 D 级，暂停新线路分配 3 个月；涉事车辆列入黑名单，6 个月内不得承接高价值货物运输；同时依据《承运商服务等级协议SLA》，对本次异常处以 5000 元违约金，并要求承运商提交书面整改报告。[2]\n\n另一个案例涉及皖K55821，虽然其主要风险是非合同经停，但复核过程中同样发现 GPS 轨迹在经停前后存在速度跳变，被作为轨迹造假的关联证据使用，处罚时加重了扣分档次。[3]\n\n从制度依据看，《车辆GPS轨迹真实性校验规范》明确将 GPS 断点、速度跳变、点火状态冲突、定位漂移等列为高风险特征；《在途异常处理SOP》规定了轨迹异常的复核流程和证据链要求；《承运商履约考核办法》则定义了对应的考核扣分和清退标准。[4][5][6]\n\n另外，《非目的地物流园长停处置细则》也对非合同经停场景下的轨迹核查提出了补充要求，可作为同类场景的交叉参考。[7]`,
-        sources: [
-          { name: '沪A12345轨迹造假复核案例.pdf', summary: 'GPS断点、速度跳变与点火状态冲突的轨迹造假识别和取证过程。', format: 'PDF' },
-          { name: '承运商服务等级协议SLA.pdf', summary: '不同等级承运商的服务承诺、违约责任和赔付上限。', format: 'PDF' },
-          { name: '皖K55821第三方中转仓经停案例.pdf', summary: '合肥仓→南京仓线路中，车辆在第三方中转仓非合同经停的处置与复盘。', format: 'PDF' },
-          { name: '车辆GPS轨迹真实性校验规范.pdf', summary: 'GPS断点、速度跳变、点火状态不一致等异常识别方法。', format: 'PDF' },
-          { name: '在途异常处理SOP_V3.2.pdf', summary: '定义异常停车、轨迹造假、非计划经停等场景的处理流程、责任人和升级规则。', format: 'PDF' },
-          { name: '承运商履约考核办法_2026Q3.docx', summary: '承运商KPI指标、评分规则、奖惩标准及月度考核输出模板。', format: 'Word' },
-          { name: '非目的地物流园长停处置细则.pdf', summary: '非计划停靠点的识别规则、处置动作和升级流程。', format: 'PDF' },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'KB-CASE-005',
-    title: '上传附件存入知识库',
-    icon: strokeIconPaths.msg,
-    messages: [
-      { role: 'user', text: '附件：承运商月度考核细则_2026Q3.xlsx\n\n帮我把这份文件存到知识库里，后续考核问题直接引用它。' },
-      {
-        role: 'agent',
-        text: `已收到附件《承运商月度考核细则_2026Q3.xlsx》（大小 1.8 MB，共 6 个工作表）。这条消息下方已展示「1 个附件 · 将文件加入知识库」操作条，点击按钮即可将该附件送入知识库解析队列；按钮变为绿色「已加入知识库」即表示已提交，附件仍保留在对话中供本次问答使用。[1]\n\n加入知识库后，系统将依次执行：文本与表格结构抽取 → 生成 50–80 字 AI 简介 → 向量化入库。解析完成后，该文件会出现在"全部文件"列表中，并展示格式图标、大小、页数与简介；后续你在对话中提问（如"承运商月度考核主要看哪些指标"）时，系统会默认检索该文件并以角标形式引用具体段落。[2]\n\n若附件格式不在支持范围（如图片、压缩包）或单文件超过 100 MB，会在上传阶段直接拦截并提示原因；知识库总容量已达 80% 或 500 MB 上限时，也会在上传前给出明确的预警或拒绝提示。[3]`,
-        sources: [
-          { name: '承运商月度考核细则_2026Q3.xlsx', summary: '2026Q3 承运商月度考核指标、权重、评分规则及奖惩标准。', format: 'Excel' },
-          { name: '知识库功能需求文档.pdf', summary: '个人知识库的上传、解析、检索与引用规则说明。', format: 'PDF' },
-          { name: '承运商服务等级协议SLA.pdf', summary: '不同等级承运商的服务承诺、违约责任和赔付上限。', format: 'PDF' },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'KB-CASE-006',
-    title: '分析我的线路运量和用车情况',
-    icon: strokeIconPaths.msg,
-    messages: [
-      { role: 'user', text: '分析我的线路运量和用车情况' },
-      {
-        role: 'agent',
-        text: `根据你在大卡数字人中的业务调用，累计沉淀 1,200 辆活跃车辆、86 条常跑线路、340 个业务 POI。高频线路包括上海→杭州（累计 32 趟，食品快消）、苏州→南京（累计 28 趟，汽车零部件）、深圳→广州（累计 35 趟，电子数码）等；车辆以重型厢式货车和仓栅式货车为主，平均活跃天数 25 天，载重集中在 8.5–33 吨之间。[1]\n\n从用车结构看，活跃车辆中 30% 以上为高频线路固定用车，约 45% 车辆跨多条线路运营；POI 以发货地（上海外高桥物流中心、杭州钱塘智造园等）和收货地（苏州工业园区集散点、南京江宁物流园等）为主，经停点占比约 15%，多为途中加油站或服务区。[2]\n\n你可以在"我的知识库 → 平台数据资产"页查看地图可视化与明细列表，也可以继续上传真实运单、对接 TMS，做更细粒度的线路运量、车辆利用率与异常高发区域分析。[3]`,
-        sources: [
-          { name: '平台数据资产（车辆 / 线路 / POI）', summary: '基于大卡数字人业务调用自动沉淀的车辆、线路与 POI 数据。', format: 'Data' },
-          { name: '知识库功能需求文档.pdf', summary: '个人知识库的上传、解析、检索与引用规则说明。', format: 'PDF' },
-          { name: '承运商履约考核办法_2026Q3.docx', summary: '承运商KPI指标、评分规则、奖惩标准及月度考核输出模板。', format: 'Word' },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'PDA-CASE-001',
-    title: '运单明细查询 · 冀E03166D',
-    icon: strokeIconPaths.msg,
-    messages: [
-      { role: 'user', text: '查一下冀E03166D 的运单详情' },
-      {
-        role: 'agent',
-        text: `该车当前有 1 单待开始的运单：起始地为邢台金隅冀东水泥有限公司，目的地为临城县鑫旺建材有限公司，货物为 P·O42.5 散装水泥，运输形态一装一卸；当前未指派司机，计划出发 / 到达时间未设置，尚未触发任何围栏事件。[1]`,
-        sources: [
-          { name: '运单主数据', summary: '客户创建 / 导入 / API 推送的运单任务，26 字段。', format: 'Data' },
-        ],
-      },
-      { role: 'user', text: '这单是什么时候创建的？来源是哪里？' },
-      {
-        role: 'agent',
-        text: `该运单创建于 2026-08-27 13:21:58，创建人字段为"api 接口"——即通过开放接口推单生成，而非在平台手工创建。接口推单是客户将自有系统运单同步到大卡数字人的常用方式，推单后即自动沉淀进平台数据资产。[1]`,
-        sources: [
-          { name: '运单主数据', summary: '客户创建 / 导入 / API 推送的运单任务，26 字段。', format: 'Data' },
-        ],
-      },
-      { role: 'user', text: '今天 API 推单还创建了哪些运单？' },
-      {
-        role: 'agent',
-        text: `今日（2026-08-27）API 推单共创建 15 单，均为金隅水泥体系的一装一卸散装水泥运输。起始地集中在邢台金隅冀东水泥、邯郸涉县金隅水泥、河北金隅鼎鑫水泥等厂区，目的地为各地建材经销商与商砼公司。其中沪A79631D（邯郸市东方日盛商品混凝土）、沪A79692D 两单已登记司机手机号（13831051153、13171778506），其余车辆暂未指派司机，全部状态为待开始。[1][2]`,
-        sources: [
-          { name: '运单主数据', summary: '客户创建 / 导入 / API 推送的运单任务，26 字段。', format: 'Data' },
-          { name: '车辆明细数据', summary: '接口查询 / 传入的车辆档案信息。', format: 'Data' },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'PDA-CASE-002',
-    title: '在途异常追踪 · 冀A32286D',
-    icon: strokeIconPaths.msg,
-    messages: [
-      { role: 'user', text: '冀A32286D 最近有什么异常？' },
-      {
-        role: 'agent',
-        text: `该车存在一条持续中的"在途离线"事件，等级轻度。运单 CDX2SQ2026073409（河北金隅鼎鑫水泥有限公司 → 石家庄土石供应链管理有限公司）运输过程中，车辆在石家庄市藁城区机场连接线出口（西向）北 629 米附近 GPS 信号中断，最新记录离线时长 3 小时 31 分钟。建议优先联系司机核实是设备问题还是信号盲区。[1]`,
-        sources: [
-          { name: '在途事件明细', summary: '在途触发的 19 类事件流水，含等级、内容与位置。', format: 'Data' },
-        ],
-      },
-      { role: 'user', text: '从什么时候开始离线的？现在多久了？' },
-      {
-        role: 'agent',
-        text: `离线自 2026-08-26 夜间开始：事件流水显示首次记录创建于 2026-08-27 00:13:21（离线 3 小时），最近一次更新为 02:07:57（离线 3 小时 31 分钟），时长随时间持续累计。同一离线事件按"单据号 + 事件类型 + 事件地址"归并为一条持续事件，不重复计数。[1]`,
-        sources: [
-          { name: '在途事件明细', summary: '在途触发的 19 类事件流水，含等级、内容与位置。', format: 'Data' },
-        ],
-      },
-      { role: 'user', text: '除了它，现在还有别的车有异常吗？' },
-      {
-        role: 'agent',
-        text: `当前在途运单中未发现新的超时停车、线路偏离等异常事件。冀E03166D 等 15 辆车为今日新创建的待开始运单，尚未进入在途环节。冀A32286D 是当前唯一存在异常记录的车辆，建议优先处置，并在恢复在线后核对该段轨迹的完整性。[1][2]`,
-        sources: [
-          { name: '在途事件明细', summary: '在途触发的 19 类事件流水，含等级、内容与位置。', format: 'Data' },
-          { name: '在途监控', summary: '运单在途状态、风险等级与异常说明。', format: 'Data' },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'PDA-CASE-003',
-    title: '高风险运单 · WB20260509001',
-    icon: strokeIconPaths.msg,
-    messages: [
-      { role: 'user', text: '现在有哪些高风险的在途运单？' },
-      {
-        role: 'agent',
-        text: `当前共 2 单高风险运单：一是 WB20260509001，沪A12345 · 张师傅，上海工厂 → 广州仓（安捷物流），在途状态，异常说明为"异常停车 / GPS 疑似造假"，来源为规则预警 + GPS 分析；二是 WB20260509004，川A66520 · 赵师傅，成都工厂 → 重庆仓（顺达货运），装货中，异常说明为"装车超时"，来源为规则预警。另有浙C77812（宁波港 → 合肥仓）为低风险，存在服务区长停。[1]`,
-        sources: [
-          { name: '在途监控', summary: '运单在途状态、风险等级与异常说明。', format: 'Data' },
-        ],
-      },
-      { role: 'user', text: 'WB20260509001 具体什么情况？该怎么处理？' },
-      {
-        role: 'agent',
-        text: `该运单 2026-05-15 08:05 起在途，系统先通过规则预警识别到异常停车，再经 GPS 分析发现轨迹存在断点与速度跳变，判定为疑似轨迹造假，两项叠加升级为高风险。建议处置顺序：第一步 30 分钟内联系张师傅核实停车原因并保留通话记录；第二步调取该时段行车记录仪与高速通行记录交叉验证轨迹真实性；第三步若确认造假，按承运商考核办法启动违约处理与黑名单流程。需要的话我可以把该运单的完整事件流水整理成表格导出。[1][2]`,
-        sources: [
-          { name: '在途监控', summary: '运单在途状态、风险等级与异常说明。', format: 'Data' },
-          { name: '在途事件明细', summary: '在途触发的 19 类事件流水，含等级、内容与位置。', format: 'Data' },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'PDA-CASE-004',
-    title: '接口调用数据 · 车辆与车天数',
-    icon: strokeIconPaths.msg,
-    messages: [
-      { role: 'user', text: '我们调用过哪些车？' },
-      {
-        role: 'agent',
-        text: `你的账号通过开放接口累计调用 15 辆车的明细数据，其中冀字头 10 辆、沪字头 5 辆。车牌颜色方面，冀E03166D、冀D09809D 等 D 结尾车牌为新能源绿牌，其余为蓝牌。这些车辆档案（车牌号、颜色、车型、载重）在接口调用时已自动沉淀，可随时查询。[1]`,
-        sources: [
-          { name: '车辆明细数据', summary: '接口查询 / 传入的车辆档案信息。', format: 'Data' },
-        ],
-      },
-      { role: 'user', text: '一共调用了多少车天数？哪些车最多？' },
-      {
-        role: 'agent',
-        text: `账号累计调用 86 车天数，涉及 15 辆车。调用最多的前三位：冀A32286D（12 车天数）、冀E03166D（10 车天数）、沪A79631D（9 车天数），单次调用时长从 1 天到 10 天不等。说明：车天数是接口按车按天调用的计量数据，仅作为可查询的数据资产呈现，不作为计费口径。[1]`,
-        sources: [
-          { name: '车天数', summary: '接口按车按天调用计量，仅内部可查询，非计费口径。', format: 'Data' },
-        ],
-      },
-      { role: 'user', text: '冀A32286D 既是接口调用的车，也有运单，数据怎么算的？' },
-      {
-        role: 'agent',
-        text: `双渠道数据合并为一辆车：车辆资产侧，冀A32286D 同时出现在接口调用车辆明细和平台运单中，来源标记为"双渠道"；运单数取系统使用侧（运单主数据中的承运记录），车辆档案信息取两个渠道字段的并集。这样无论客户从哪个入口产生数据，资产视图都是完整的一辆车的画像。[1][2]`,
-        sources: [
-          { name: '车辆明细数据', summary: '接口查询 / 传入的车辆档案信息。', format: 'Data' },
-          { name: '运单主数据', summary: '客户创建 / 导入 / API 推送的运单任务，26 字段。', format: 'Data' },
-        ],
-      },
-    ],
-  },
-];
-
-const featuredConversationCaseIds = new Set([
-  'KB-CASE-001',
-  'KB-CASE-002',
-  'KB-CASE-004',
-  'PDA-CASE-001',
-  'PDA-CASE-002',
-  'PDA-CASE-003',
-]);
-const featuredConversationCases = kbConversationCases.filter((item) => featuredConversationCaseIds.has(item.id));
-const unopenedFeaturedConversationCases = computed(() =>
-  featuredConversationCases.filter(
-    (item) => !recentConversations.value.some((conversation) => conversation.title === item.title),
-  ),
-);
+const recentConversations = computed(() => store.recentConversations.filter(item => item.projectId === store.currentProjectId));
+const showAllConversations = ref(false);
+const visibleConversations = computed(() => showAllConversations.value
+  ? recentConversations.value : recentConversations.value.slice(0, 5));
+const editingConversationId = ref('');
+const editingTitle = ref('');
+const titleInput = ref<HTMLInputElement>();
+watch(() => store.currentProjectId, () => {
+  showAllConversations.value = false;
+  editingConversationId.value = '';
+});
 
 const projectNavs: { icon: string; id: PageId; label: string }[] = [
-  { id: 'agent', label: '智能体工作台', icon: strokeIconPaths.bot },
-  { id: 'dailyTasks', label: '做任务', icon: strokeIconPaths.alarmClock },
   { id: 'dispatches', label: '调度单', icon: strokeIconPaths.route },
   { id: 'orders', label: '运单列表', icon: strokeIconPaths.list },
   { id: 'risk', label: '异常运单列表', icon: strokeIconPaths.shield },
-  { id: 'detail', label: '运单详情与地图', icon: strokeIconPaths.map },
 ];
 
 const capacityProjectNavs: Array<{ icon: string; id: PageId; label: string; skillIds: string[] }> = [
@@ -342,93 +116,71 @@ function projectNavsFor(project: Project) {
   ];
 }
 
-function goNav(page: PageId) {
-  if (page === 'projectCreate') {
-    router.push({ name: agentWorkRouteName[page], query: { from: route.fullPath } });
-    return;
-  }
-  router.push({ name: agentWorkRouteName[page] });
-}
+const featureNav = computed(() => currentProject.value ? projectNavsFor(currentProject.value) : []);
 
-function goPublicNav(page: PageId) {
-  if (page === 'dailyTasks') {
-    router.push({ name: agentWorkRouteName.dailyTasks, query: { scope: 'personal' } });
-    return;
+function goNav(page: PageId, query: Record<string, string> = {}) {
+  if (page === 'projectCreate') {
+    return router.push({ name: agentWorkRouteName[page], query: { from: route.fullPath } });
   }
-  goNav(page);
+  return router.push({ name: agentWorkRouteName[page], query });
 }
 
 function isNavActive(page: PageId) {
-  if (page === 'projects' && route.name === agentWorkRouteName.projectCreate) return true;
+  if (page === 'agent') return route.name === agentWorkRouteName.agent && !store.currentConversationId;
+  if (page === 'dispatches') return route.name === agentWorkRouteName.dispatches || route.name === 'agent-work-dispatch-detail';
+  if (page === 'humans') return route.name === agentWorkRouteName.humans || route.name === 'agent-work-embed-management';
+  if (page === 'knowledgeBase') return route.name === agentWorkRouteName.knowledgeBase || route.name === agentWorkRouteName.knowledgeBaseEmpty;
   return route.name === agentWorkRouteName[page];
 }
 
-function isPublicNavActive(page: PageId) {
-  if (page === 'dailyTasks') return route.name === agentWorkRouteName.dailyTasks && route.query.scope === 'personal';
-  return isNavActive(page);
+function openPrimary(page: PageId) {
+  if (page === 'agent') store.startNewConversation();
+  return goNav(page, page === 'dailyTasks' ? { scope: 'personal' } : {});
 }
 
-function isProjectNavActive(page: PageId) {
-  if (page === 'dailyTasks') return route.name === agentWorkRouteName.dailyTasks && route.query.scope !== 'personal';
-  if (page === 'dispatches') return route.name === agentWorkRouteName.dispatches || route.name === 'agent-work-dispatch-detail';
-  if (page === 'detail') return route.name === agentWorkRouteName.detail || route.name === 'agent-work-dispatch-waybill-detail';
-  return isNavActive(page);
+function openRecent(conversation: AgentConversation) {
+  store.openConversation(conversation.id);
+  void goNav('agent');
 }
 
-function startNewConversation() {
-  store.startNewConversation();
-  expandedProjectId.value = '';
-  goNav('agent');
+async function editTitle(conversation: AgentConversation) {
+  editingConversationId.value = conversation.id;
+  editingTitle.value = conversation.title;
+  await nextTick();
+  titleInput.value?.focus();
+  titleInput.value?.select();
 }
 
-function openConversation(conversationId: string) {
-  store.openConversation(conversationId);
-  expandedProjectId.value = '';
-  goNav('agent');
+function captureTitleInput(element: unknown) {
+  if (element instanceof HTMLInputElement) titleInput.value = element;
 }
 
-function openKnowledgeBaseConversation(item: KnowledgeBaseConversationCase) {
-  store.startExampleConversation(item.title, item.messages);
-  expandedProjectId.value = '';
-  goNav('agent');
-}
-
-function toggleProject(project: Project) {
-  if (expandedProjectId.value === project.id) {
-    expandedProjectId.value = '';
-    return;
-  }
-  expandedProjectId.value = project.id;
-  store.switchProject(project);
-  goNav('agent');
-}
-
-function openProjectPage(page: PageId) {
-  goNav(page);
-}
-
-function startConversationTitleEdit(conversationId: string, title: string) {
-  editingConversationId.value = conversationId;
-  editingConversationTitle.value = title;
-  nextTick(() => {
-    const inputRef = Array.isArray(conversationTitleInputRef.value)
-      ? conversationTitleInputRef.value[0]
-      : conversationTitleInputRef.value;
-    inputRef?.focus();
-    inputRef?.select();
-  });
-}
-
-function commitConversationTitleEdit() {
+function saveTitle() {
   if (!editingConversationId.value) return;
-  store.renameConversation(editingConversationId.value, editingConversationTitle.value);
+  store.renameConversation(editingConversationId.value, editingTitle.value);
   editingConversationId.value = '';
-  editingConversationTitle.value = '';
 }
 
-function cancelConversationTitleEdit() {
-  editingConversationId.value = '';
-  editingConversationTitle.value = '';
+async function deleteRecent(conversation: AgentConversation) {
+  try {
+    await ElMessageBox.confirm(`删除「${conversation.title}」？`, '删除对话', {
+      confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning',
+    });
+    store.deleteConversation(conversation.id);
+  } catch { /* Keep the conversation when the dialog is dismissed. */ }
+}
+
+function selectProject(event: Event) {
+  const id = (event.target as HTMLSelectElement).value;
+  const project = store.projects.find(item => item.id === id);
+  if (!project || project.id === store.currentProjectId) return;
+  store.switchProject(project);
+  void goNav('agent');
+}
+
+function openDownloads() {
+  isUserMenuOpen.value = false;
+  void goNav('downloads');
 }
 
 function logout() {
@@ -451,182 +203,143 @@ function logout() {
       </div>
     </div>
 
-    <div class="shrink-0 px-3 pb-3">
-      <button
-        type="button"
-        class="flex h-9 w-full items-center gap-2.5 rounded-md px-3 text-sm font-medium transition"
-        :class="
-          store.workspaceMode === 'conversation' && !store.currentConversationId && isNavActive('agent')
-            ? 'bg-white text-slate-950 shadow-[0_1px_2px_rgba(15,23,42,0.05)]'
-            : 'text-slate-700 hover:bg-white/80 hover:text-slate-950'
-        "
-        @click="startNewConversation"
-      >
-        <Icon :svg="strokeIconPaths.plus" :size="17" />
-        新对话
-      </button>
-    </div>
-
     <div class="sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 pb-4">
-      <nav class="space-y-1 border-b border-[#e3e3df] pb-4">
-        <button
-          v-for="item in publicNavs"
-          :key="item.id"
-          type="button"
-          class="flex h-9 w-full items-center gap-2.5 rounded-md px-3 text-sm transition"
-          :class="isPublicNavActive(item.id) ? 'bg-white font-medium text-slate-950' : 'text-slate-600 hover:bg-white/75 hover:text-slate-900'"
-          @click="goPublicNav(item.id)"
-        >
-          <Icon :svg="item.icon" :size="16" />
-          {{ item.label }}
-          <span v-if="item.id === 'dailyTasks' && personalTaskUnreadCount" class="ml-auto inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-[#2563eb] px-1 text-[10px] leading-none text-white tabular-nums" :aria-label="`${personalTaskUnreadCount} 条未读结果`">{{ personalTaskUnreadCount }}</span>
-        </button>
-      </nav>
-
-      <section class="pt-4">
-        <div class="mb-1 flex h-7 items-center px-2">
-          <h2 class="text-xs font-medium text-slate-500">最近对话</h2>
-        </div>
-        <div class="space-y-0.5">
-          <div
-            v-for="conversation in recentConversations"
-            :key="conversation.id"
-            class="group flex min-h-9 items-center rounded-md transition"
-            :class="
-              store.workspaceMode === 'conversation' && store.currentConversationId === conversation.id && isNavActive('agent')
-                ? 'bg-white'
-                : 'hover:bg-white/75'
-            "
-          >
-            <template v-if="editingConversationId === conversation.id">
-              <input
-                ref="conversationTitleInputRef"
-                v-model="editingConversationTitle"
-                type="text"
-                maxlength="40"
-                class="mx-1 h-8 min-w-0 flex-1 rounded-md border border-blue-400 bg-white px-2 text-xs text-slate-900 outline-none ring-2 ring-blue-100"
-                aria-label="编辑对话标题"
-                @blur="commitConversationTitleEdit"
-                @keydown.enter.prevent="commitConversationTitleEdit"
-                @keydown.esc.prevent="cancelConversationTitleEdit"
-              />
-            </template>
-            <template v-else>
-              <button
-                type="button"
-                class="flex h-9 min-w-0 flex-1 items-center gap-2 px-2.5 text-left text-xs text-slate-700"
-                @click="openConversation(conversation.id)"
-              >
-                <Icon :svg="strokeIconPaths.msg" :size="14" svg-class="shrink-0 text-slate-400" />
-                <span class="min-w-0 flex-1 truncate">{{ conversation.title }}</span>
-              </button>
-              <button
-                type="button"
-                class="mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 opacity-0 transition hover:bg-[#eeeeeb] hover:text-slate-800 focus:opacity-100 group-hover:opacity-100"
-                :aria-label="`修改对话标题：${conversation.title}`"
-                title="修改标题"
-                @click="startConversationTitleEdit(conversation.id, conversation.title)"
-              >
-                <Icon :svg="strokeIconPaths.edit" :size="13" />
-              </button>
-            </template>
+      <section aria-label="当前项目" class="pb-3">
+        <div class="mb-1 flex min-h-7 items-center justify-between gap-1 px-2">
+          <label for="workspace-project" class="text-xs font-medium text-slate-600">当前项目</label>
+          <div class="flex items-center">
+            <button type="button" aria-label="新建项目" class="project-action" @click="goNav('projectCreate')">
+              <Icon :svg="strokeIconPaths.plus" :size="13" />新建
+            </button>
+            <button type="button" aria-label="项目管理" class="project-action" @click="goNav('projects')">
+              <Icon :svg="strokeIconPaths.settings" :size="13" />管理
+            </button>
           </div>
-
-          <button
-            v-for="item in unopenedFeaturedConversationCases"
-            :key="item.id"
-            type="button"
-            class="group flex h-9 w-full items-center rounded-md px-2.5 text-left text-xs text-slate-700 transition hover:bg-white/75"
-            @click="openKnowledgeBaseConversation(item)"
-          >
-            <Icon :svg="item.icon" :size="14" svg-class="shrink-0 text-slate-400" />
-            <span class="ml-2 min-w-0 flex-1 truncate">{{ item.title }}</span>
-          </button>
+        </div>
+        <div class="relative">
+          <select id="workspace-project" :value="store.currentProjectId" :disabled="!store.projects.length" aria-label="切换项目"
+            class="h-9 w-full appearance-none truncate rounded-md border border-[#deded9] bg-white px-2.5 pr-8 text-sm font-medium text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+            @change="selectProject">
+            <option v-if="!store.projects.length" value="">暂无项目</option>
+            <option v-for="project in store.projects" :key="project.id" :value="project.id">{{ project.name }}</option>
+          </select>
+          <span aria-hidden="true" class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-slate-500">
+            <Icon :svg="strokeIconPaths.chevron" :size="13" svg-class="rotate-90" />
+          </span>
+        </div>
+        <div v-if="currentProject" class="mt-1.5 flex items-center justify-between gap-1 px-2 text-[11px] text-slate-500">
+          <span class="truncate" :title="projectSummary">{{ projectSummary }}</span>
+          <span class="shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium leading-3"
+            :class="badgeToneClass(projectStatusTone(currentProject.status))">{{ currentProject.status }}</span>
         </div>
       </section>
 
-      <section class="pt-5">
-        <div class="mb-1 flex h-8 items-center justify-between gap-2 px-2">
-          <h2 class="text-xs font-medium text-slate-500">项目</h2>
-          <div class="flex items-center gap-0.5">
-            <button
-              type="button"
-              class="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-slate-500 transition hover:bg-white hover:text-slate-900"
-              :class="isNavActive('projectCreate') ? 'bg-white font-medium text-slate-950' : ''"
-              @click="goNav('projectCreate')"
-            >
-              <Icon :svg="strokeIconPaths.plus" :size="13" />
-              新建
+      <nav class="space-y-1 pb-3" aria-label="主导航">
+        <button v-for="item in primaryNav" :key="item.id" type="button" class="sidebar-item"
+          :aria-current="isNavActive(item.id) && (item.id !== 'dailyTasks' || route.query.scope === 'personal') ? 'page' : undefined"
+          @click="openPrimary(item.id)">
+          <span class="primary-icon"><Icon :svg="item.icon" :size="16" /></span>
+          {{ item.label }}
+          <span v-if="item.id === 'dailyTasks' && personalTaskUnreadCount" class="unread-count"
+            :aria-label="`${personalTaskUnreadCount} 条未读结果`">{{ personalTaskUnreadCount }}</span>
+        </button>
+      </nav>
+
+      <section class="human-directory" aria-label="数字员工">
+        <div class="human-directory-heading">
+          <button type="button" class="human-folder" :aria-expanded="humansOpen" aria-controls="my-human-shortcuts" @click="humansOpen = !humansOpen">
+            <Icon :svg="strokeIconPaths.chevron" :size="12" :svg-class="humansOpen ? 'rotate-90' : ''" />
+            数字员工
+            <span v-if="employeeUnread && !humansOpen" class="folder-unread" :aria-label="`${employeeUnread} 条未读消息`">{{ employeeUnread > 99 ? '99+' : employeeUnread }}</span>
+          </button>
+          <button type="button" class="human-directory-action" aria-label="召唤数字员工" title="召唤数字员工" @click="goNav('digitalEmployees')">
+            <Icon :svg="strokeIconPaths.plus" :size="16" />
+          </button>
+        </div>
+        <nav v-show="humansOpen" id="my-human-shortcuts" aria-label="数字人快捷入口">
+          <div v-if="summoned.length || publishedHumans.length" class="human-grid">
+            <button v-for="role in summoned" :key="role.id" type="button" class="human-shortcut"
+              :title="`${role.name} · ${role.status}${role.unread ? ` · ${role.unread} 条新消息` : ''}`"
+              :aria-label="role.name" :aria-description="`${role.status}${role.unread ? `，${role.unread} 条新消息` : ''}`"
+              :aria-current="activeEmployee === role.id ? 'page' : undefined" :data-status="role.status" :data-unread="role.unread > 0 || undefined"
+              @click="role.status === '未召唤' ? goNav('digitalEmployees') : goNav('digitalEmployees', { role: role.id })">
+              <span class="human-frame">
+                <EmployeeAvatar :role="role.id" />
+                <span v-if="role.status === '运行中' || role.status === '已暂停'" class="avatar-status" :data-status="role.status" aria-hidden="true">
+                  <Icon :svg="role.status === '已暂停' ? strokeIconPaths.pause : strokeIconPaths.play" :size="8" />
+                </span>
+                <span v-if="role.unread" class="avatar-unread" aria-hidden="true">{{ role.unread > 99 ? '99+' : role.unread }}</span>
+              </span>
+              <span class="human-name">{{ role.name }}</span>
+              <span class="human-status" v-if="role.status !== '待命'" :data-status="role.status" aria-hidden="true">{{ role.status }}</span>
             </button>
-            <button
-              type="button"
-              class="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-slate-500 transition hover:bg-white hover:text-slate-900"
-              :class="isNavActive('projects') ? 'bg-white font-medium text-slate-950' : ''"
-              @click="goNav('projects')"
-            >
-              <Icon :svg="strokeIconPaths.settings" :size="13" />
-              管理
+            <button v-for="human in publishedHumans" :key="human.id" type="button" class="human-shortcut" :title="human.name"
+              :aria-current="route.name === 'agent-work-installed-human' && route.params.id === human.id ? 'page' : undefined"
+              @click="router.push({ name: 'agent-work-installed-human', params: { id: human.id } })">
+              <span class="human-frame"><span class="published-avatar"><Icon :svg="human.icon === 'arrival' ? strokeIconPaths.alarmClock : human.icon === 'risk' ? strokeIconPaths.shield : strokeIconPaths.panels" :size="22" /></span></span>
+              <span class="human-name">{{ human.name }}</span>
             </button>
           </div>
-        </div>
+          <p v-else class="human-empty">召唤后可在这里打开数字人。</p>
+        </nav>
+      </section>
 
-        <div class="space-y-1">
-          <div v-for="project in projects" :key="project.id">
-            <button
-              type="button"
-              class="w-full rounded-md px-2.5 py-2 text-left transition hover:bg-white/75"
-              :class="expandedProjectId === project.id ? 'bg-white' : ''"
-              :aria-expanded="expandedProjectId === project.id"
-              @click="toggleProject(project)"
-            >
-              <div class="flex items-center justify-between gap-2">
-                <span class="min-w-0 truncate text-xs font-medium text-slate-800">{{ project.name }}</span>
-                <Icon
-                  :svg="strokeIconPaths.chevron"
-                  :size="13"
-                  :svg-class="expandedProjectId === project.id ? 'shrink-0 rotate-90 text-slate-500' : 'shrink-0 text-slate-400'"
-                />
-              </div>
-              <div class="mt-1 flex items-center justify-between gap-2">
-                <span class="truncate text-[11px] leading-4 text-slate-400">{{ project.id === 'P-HX' ? '10 单 · 2 提 2 卸' : `${transport.orders.filter(o=>o.projectId===project.id).length} 单 · ${transport.orders.filter(o=>o.projectId===project.id&&o.facts.some(f=>['异常','待复核','预警'].includes(f.verdict))).length} 异常运单` }}</span>
-                <span
-                  class="shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium leading-3.5"
-                  :class="badgeToneClass(projectStatusTone(project.status))"
-                >
-                  {{ project.status }}
-                </span>
-              </div>
-            </button>
-
-            <div v-if="expandedProjectId === project.id" class="relative ml-3 mt-1 space-y-0.5 pl-3 before:absolute before:top-1 before:bottom-1 before:left-0 before:w-px before:bg-[#d9d9d4]">
-              <button
-                v-for="item in projectNavsFor(project)"
-                :key="item.id"
-                type="button"
-                :aria-label="item.label"
-                class="flex h-8 w-full items-center gap-2 rounded-md px-2 text-xs transition"
-                :class="
-                  store.workspaceMode === 'project' && store.currentProjectId === project.id && isProjectNavActive(item.id)
-                    ? 'bg-white font-medium text-slate-950'
-                    : 'text-slate-500 hover:bg-white/75 hover:text-slate-900'
-                "
-                @click="openProjectPage(item.id)"
-              >
-                <Icon :svg="item.icon" :size="14" />
-                {{ item.label }}
-                <span v-if="item.id === 'dailyTasks' && dailyTasks.unreadResultsByProject[project.id]" class="ml-auto inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-[#2563eb] px-1 text-[10px] leading-none text-white tabular-nums" :aria-label="`${dailyTasks.unreadResultsByProject[project.id]} 条未读结果`">{{ dailyTasks.unreadResultsByProject[project.id] }}</span>
+      <section aria-labelledby="recent-conversations-title" class="pb-3">
+        <h2 id="recent-conversations-title" class="px-2 py-1.5 text-xs font-medium text-slate-600">最近对话</h2>
+        <p v-if="!visibleConversations.length" class="px-2 py-1.5 text-xs text-slate-500">暂无对话</p>
+        <div v-for="conversation in visibleConversations" :key="conversation.id" class="conversation-row"
+          :class="{ 'is-current': route.name === agentWorkRouteName.agent && store.currentConversationId === conversation.id }">
+          <input v-if="editingConversationId === conversation.id" :ref="captureTitleInput" v-model="editingTitle"
+            type="text" aria-label="编辑对话标题" class="conversation-title-input"
+            @blur="saveTitle" @keydown.enter.prevent="saveTitle" @keydown.esc.prevent="editingConversationId = ''" />
+          <template v-else>
+            <button type="button" class="conversation-title" :title="conversation.title"
+              :aria-current="route.name === agentWorkRouteName.agent && store.currentConversationId === conversation.id ? 'page' : undefined"
+              @click="openRecent(conversation)">{{ conversation.title }}</button>
+            <div class="conversation-actions">
+              <button type="button" :aria-label="`修改对话标题：${conversation.title}`" title="修改标题" @click="editTitle(conversation)">
+                <Icon :svg="strokeIconPaths.edit" :size="13" />
+              </button>
+              <button type="button" :aria-label="`删除对话：${conversation.title}`" title="删除对话" @click="deleteRecent(conversation)">
+                <Icon :svg="strokeIconPaths.trash" :size="13" />
               </button>
             </div>
-          </div>
+          </template>
         </div>
+        <button v-if="recentConversations.length > 5" type="button" class="project-action mx-1"
+          :aria-expanded="showAllConversations" @click="showAllConversations = !showAllConversations">
+          {{ showAllConversations ? '收起' : '更多...' }}
+        </button>
+      </section>
+
+      <section class="border-t border-[#e3e3df] pt-3">
+        <button type="button" class="flex min-h-8 w-full items-center justify-between rounded-md px-2 text-xs font-medium text-slate-600 hover:bg-white/75"
+          :aria-expanded="featuresOpen" aria-controls="project-features" @click="featuresOpen = !featuresOpen">
+          数字人功能
+          <Icon :svg="strokeIconPaths.chevron" :size="13" :svg-class="featuresOpen ? 'rotate-90' : ''" />
+        </button>
+        <nav v-show="featuresOpen" id="project-features" aria-label="数字人功能" class="mt-1 space-y-0.5">
+          <button v-for="item in featureNav" :key="item.id" type="button" class="sidebar-item feature-item"
+            :aria-current="isNavActive(item.id) ? 'page' : undefined"
+            @click="goNav(item.id)">
+            <Icon :svg="item.icon" :size="15" />
+            {{ item.label }}
+          </button>
+        </nav>
       </section>
     </div>
 
     <div class="relative shrink-0 border-t border-[#e3e3df] bg-[#f5f5f3] p-3">
       <div
         v-if="isUserMenuOpen"
+        id="workspace-user-menu"
         class="absolute right-3 bottom-full left-3 z-20 mb-2 overflow-hidden rounded-md border border-[#deded9] bg-white shadow-[0_12px_28px_rgba(15,23,42,0.12)]"
       >
+        <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-slate-700 hover:bg-[#f7f7f5]"
+          :aria-current="isNavActive('downloads') ? 'page' : undefined" @click="openDownloads">
+          <Icon :svg="strokeIconPaths.download" :size="15" />
+          下载
+        </button>
         <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-slate-700 hover:bg-[#f7f7f5]" @click="logout">
           <Icon :svg="strokeIconPaths.x" :size="15" />
           退出登录
@@ -634,6 +347,8 @@ function logout() {
       </div>
       <button
         type="button"
+        :aria-expanded="isUserMenuOpen"
+        aria-controls="workspace-user-menu"
         class="flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-sm text-slate-700 transition hover:bg-white"
         @click="isUserMenuOpen = !isUserMenuOpen"
       >
@@ -651,6 +366,57 @@ function logout() {
     </div>
   </aside>
 </template>
+
+<style scoped>
+.project-action { display: inline-flex; align-items: center; gap: 3px; min-height: 26px; padding: 0 4px; border-radius: 4px; color: #546375; font-size: 12px; white-space: nowrap; }
+.project-action:hover, .sidebar-item:hover { background: #fff; color: #172533; }
+.sidebar-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; text-align: left; padding: 3px 8px; border-radius: 6px; color: #334155; font-size: 13px; }
+.sidebar-item[aria-current=page] { color: #172533; background: #e8e8e4; font-weight: 600; }
+.primary-icon { display: grid; place-items: center; flex: none; width: 27px; height: 27px; border-radius: 50%; background: #fff; }
+.human-directory { border-block: 1px solid #e2e6e5; padding: 6px 2px 8px; margin-bottom: 9px; }
+.human-directory-heading { display: flex; align-items: center; gap: 3px; }
+.human-folder { flex: 1; display: flex; gap: 6px; align-items: center; min-height: 31px; padding: 0 4px; text-align: left; font-size: 12px; font-weight: 600; color: #465866; border-radius: 5px; }
+.human-directory-action { display: grid; place-items: center; width: 27px; height: 27px; color: #516371; border-radius: 5px; }
+.human-directory-action:hover, .human-folder:hover { background: #fff; color: #203e55; }
+.human-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 6px; }
+.human-shortcut { min-width: 0; display: grid; justify-items: center; gap: 3px; padding: 2px 0 3px; color: #526374; border-radius: 7px; }
+.human-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.human-frame { position: relative; display: grid; place-items: center; width: 44px; aspect-ratio: 1; border: 1px solid transparent; border-radius: 50%; }
+.human-frame :deep(.employee-avatar), .published-avatar { width: 36px; }
+.avatar-status { position: absolute; right: -1px; bottom: 0; width: 15px; aspect-ratio: 1; display: grid; place-items: center; border: 2px solid #f5f5f3; border-radius: 50%; color: #fff; background: #267765; }
+.avatar-status[data-status="已暂停"] { background: #9d611d; }
+.human-status { color: #627683; font-size: 10px; line-height: 1.05; }
+.human-status[data-status="运行中"] { color: #23685c; }
+.human-status[data-status="已暂停"] { color: #87541e; }
+.avatar-unread, .folder-unread { border-radius: 10px; background: #a9383e; color: #fff; padding: 1px 4px; text-align: center; font-size: 9px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.avatar-unread { position: absolute; right: -5px; top: -3px; min-width: 15px; border: 1px solid #f5f5f3; }
+.folder-unread { margin-left: auto; }
+.published-avatar { display: grid; place-items: center; aspect-ratio: 1; border-radius: 50%; background: #e3eaf1; color: #3b5973; }
+.human-shortcut[data-status="未召唤"] .human-frame { border-color: #9bafba; border-style: dashed; }
+.human-shortcut[data-status="未召唤"] .employee-avatar { filter: grayscale(1); opacity: .54; }
+.human-shortcut[data-unread=true] .human-frame { border-color: #aa4348; background: #fff3f3; }
+.human-shortcut[data-unread=true] .human-name { color: #96343b; font-weight: 650; }
+.human-shortcut:hover { background: #fff; }
+.human-shortcut[aria-current=page] { color: #154f6d; font-weight: 650; }
+.human-shortcut[aria-current=page] .human-frame { border-color: #3d6b8d; background: #fff; }
+.human-empty { color: #63717a; font-size: 11px; margin: 2px 5px 3px 20px; }
+.human-directory :is(button):focus-visible { outline: 2px solid #286b94; outline-offset: 1px; }
+.feature-item { min-height: 34px; }
+.feature-item svg { flex: none; }
+.unread-count { margin-left: auto; min-width: 17px; padding: 0 4px; border-radius: 9px; color: #fff; background: #2563eb; font-size: 10px; text-align: center; }
+.conversation-row { display: flex; align-items: center; min-width: 0; min-height: 32px; border-radius: 6px; color: #334155; }
+.conversation-row:hover, .conversation-row:focus-within { background: #fff; }
+.conversation-row.is-current { background: #e8e8e4; font-weight: 600; }
+.conversation-title, .conversation-title-input { flex: 1; min-width: 0; padding: 6px 8px; text-align: left; font-size: 13px; }
+.conversation-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conversation-title-input { border-radius: 4px; border: 1px solid #8ab1de; background: #fff; }
+.conversation-actions { display: flex; align-items: center; flex: none; gap: 2px; padding-right: 4px; opacity: 0; }
+.conversation-row:hover .conversation-actions, .conversation-row:focus-within .conversation-actions { opacity: 1; }
+.conversation-actions button { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 4px; }
+.conversation-actions button:hover { background: #eceeeb; color: #172533; }
+.conversation-actions button:last-child:hover { color: #b91c1c; }
+@media (hover: none) { .conversation-actions { opacity: 1; } }
+</style>
 
 <style lang="scss">
 .sidebar-scroll {

@@ -16,3 +16,8 @@ export const dateText=(value:number|undefined|null)=>value?new Intl.DateTimeForm
 export const parseLocal=(value:string)=>Date.parse(value.replace(' ','T')+(value.endsWith('Z')||value.includes('+')?'':'+08:00'));
 
 export const nextWeatherMidnight=(at:number)=> (Math.floor((at+8*3600000)/86400000)+1)*86400000-8*3600000;
+
+export const poiMonitorTasks = [
+  { id: 'merge', name: 'POI自动合并', description: '确认地点时查找合并范围内的已有 POI。', icon: 'locate' },
+  { id: 'sync', name: '爬取POI', description: '从客户系统同步装卸货地点与坐标。', icon: 'locate' },
+] as const;

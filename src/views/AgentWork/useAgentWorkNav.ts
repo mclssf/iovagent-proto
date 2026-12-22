@@ -12,6 +12,9 @@ import { useMonitoringDemo } from '@/views/Dispatch/monitoringDemo';
 /** 与 `router/index` 中子路由 `name` 一致 */
 export const agentWorkRouteName: Record<PageId, string> = {
   agent: 'agent-work-agent',
+  skills: 'agent-work-skills',
+  digitalEmployees: 'agent-work-digital-employees',
+  humans: 'agent-work-humans',
   longTasks: 'agent-work-long-tasks',
   dailyTasks: 'agent-work-daily-tasks',
   dispatches: 'agent-work-dispatches',

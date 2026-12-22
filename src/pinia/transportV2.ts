@@ -89,8 +89,26 @@ export function createPoiSeeds(): CustomerPoi[] { return [
   {id:'P010',customerId:'ent-demo',name:'成都双流物流园',alias:'',address:'成都双流物流园',type:'仓储物流',count:30,lat:30.5728,lon:104.0668,radius:500,categories:['卸货地']},
 ]; }
 
+const projectPolicyStorageKey = 'iovagent-v31-project-transport-policies';
+
+function storedProjectPolicies(): Record<string, TransportPolicy> {
+  try {
+    return JSON.parse(localStorage.getItem(projectPolicyStorageKey) ?? '{}') ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function persistProjectPolicy(projectId: string, policy: TransportPolicy) {
+  try {
+    const projects = storedProjectPolicies();
+    projects[projectId] = policy;
+    localStorage.setItem(projectPolicyStorageKey, JSON.stringify(projects));
+  } catch { /* The current prototype session can still use the in-memory policy. */ }
+}
+
 export const useTransportV2 = defineStore('transport-v2', {
-  state: () => ({ monitorNow:Date.parse('2026-10-12T14:34:00+08:00'),orders: seeds(), customer: { id: 'ent-demo', name: '演示企业', policy: structuredClone(defaultPolicy) }, projectPolicies: Object.fromEntries(['P001','P002','P003','P004','P005','P006','P007'].map(id=>[id,structuredClone(defaultPolicy)])) as Record<string, TransportPolicy>, projectOverviews: {} as Record<string, ProjectOverviewVersion[]>, configProposals: [] as TransportConfigProposal[], notices: [] as { id: string; orderId: string; factId: string; status: string; content: string }[], logs: [] as string[], error: '', customerPolicies: {} as Record<string, TransportPolicy>, whitelist: [] as {id:string;poiId?:string;customerId:string;projectId:string;place:string;action:'停车';maxMinutes:number;expires:string}[], projectCustomers: { P001: 'ent-demo', P002: 'ent-jinyu', P003: 'ent-southwest' } as Record<string,string>, pois: createPoiSeeds() }),
+  state: () => ({ monitorNow:Date.parse('2026-10-12T14:34:00+08:00'),orders: seeds(), customer: { id: 'ent-demo', name: '演示企业', policy: structuredClone(defaultPolicy) }, projectPolicies: { ...Object.fromEntries(['P001','P002','P003','P004','P005','P006','P007'].map(id=>[id,structuredClone(defaultPolicy)])), ...storedProjectPolicies() } as Record<string, TransportPolicy>, projectOverviews: {} as Record<string, ProjectOverviewVersion[]>, configProposals: [] as TransportConfigProposal[], notices: [] as { id: string; orderId: string; factId: string; status: string; content: string }[], logs: [] as string[], error: '', customerPolicies: {} as Record<string, TransportPolicy>, whitelist: [] as {id:string;poiId?:string;customerId:string;projectId:string;place:string;action:'停车';maxMinutes:number;expires:string}[], projectCustomers: { P001: 'ent-demo', P002: 'ent-jinyu', P003: 'ent-southwest' } as Record<string,string>, pois: createPoiSeeds() }),
   getters: { preparationNow: state => formatTime(state.monitorNow) },
   actions: {
     cancelPreparationMonitoring(id:string){const o=this.orders.find(o=>o.id===id);if(!o?.monitoringSession)return;stopSession(o,this.effective(o.projectId),useAgentDailyTasks().tasks,this.monitorNow,'用户取消监听');o.monitoringSession.listeners=o.monitoringSession.listeners?.map(l=>({...l,status:'已结束',reason:'用户取消监听，历史结果保留；重新初始化不会恢复会话'}));this.logs.unshift(`${id} 用户取消S00监听`);},
@@ -188,9 +206,10 @@ export const useTransportV2 = defineStore('transport-v2', {
         if (customerId) this.projectCustomers[projectId] = customerId;
         const previous = this.effective(projectId);
         this.rememberOverview(projectId, previous, '初始版本', '按当前项目配置生成概览');
-        const next = { ...JSON.parse(JSON.stringify(draft)), version: (this.projectPolicies[projectId]?.version || 0) + 1 };
+        const next = { ...JSON.parse(JSON.stringify(draft)), version: previous.version + 1 };
         this.projectPolicies[projectId] = next;this.ensureAssessmentTasks(projectId);this.refreshPreparationListeners(projectId);
         this.rememberOverview(projectId, next, '手动修改', '手动修改项目配置');
+        persistProjectPolicy(projectId, next);
       } else { this.customer.policy = { ...JSON.parse(JSON.stringify(draft)), version: this.customer.policy.version + 1 }; this.customerPolicies[this.customer.id] = JSON.parse(JSON.stringify(this.customer.policy)); }
       this.logs.unshift(`${projectId || this.customer.name} 保存配置版本；历史结果不回写`); return true;
     },
@@ -214,7 +233,7 @@ export const useTransportV2 = defineStore('transport-v2', {
       const current=proposal.scope==='项目'?this.effective(proposal.targetId):proposal.targetId===this.customer.id?this.customer.policy:this.customerPolicies[proposal.targetId]||defaultPolicy;
       if(current.version!==proposal.baseVersion){this.error='配置版本已变化，请重新生成草稿，避免覆盖最新设置。';return false;}
       const next={...proposal.draft,version:current.version+1};
-      if(proposal.scope==='项目') { this.rememberOverview(proposal.targetId, current, '初始版本', '按当前项目配置生成概览'); this.projectPolicies[proposal.targetId]=next; this.rememberOverview(proposal.targetId, next, '自然语言确认', proposal.summary); }
+      if(proposal.scope==='项目') { this.rememberOverview(proposal.targetId, current, '初始版本', '按当前项目配置生成概览'); this.projectPolicies[proposal.targetId]=next; persistProjectPolicy(proposal.targetId, next); this.rememberOverview(proposal.targetId, next, '自然语言确认', proposal.summary); }
       else { this.customerPolicies[proposal.targetId]=next; if(this.customer.id===proposal.targetId)this.customer.policy={...next}; }
       if(proposal.scope==='项目')this.refreshPreparationListeners(proposal.targetId);proposal.status='已保存';this.error='';this.logs.unshift(`${proposal.scope}${proposal.targetId} 自然语言配置确认：${proposal.summary}`);return true;
     },

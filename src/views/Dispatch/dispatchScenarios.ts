@@ -86,8 +86,8 @@ export const scenarioDispatches: DispatchScenario[] = [
     issue: '尚未触发装货围栏', source: '客户运单导入', events: [],
   },
   {
-    id: 'D26102707106', customer: '青岛海信', stops: sharedStops.filter(stop => ['P1', 'U1'].includes(stop.id)),
-    waybills: scenarioWaybills('Y01522676', '待开始').slice(0, 1),
+    id: 'D26102707106', customer: '青岛海信', stops: sharedStops.filter(stop => ['P1', 'P2', 'U1'].includes(stop.id)),
+    waybills: scenarioWaybills('Y01522676', '待开始').slice(0, 2).map((waybill, index) => index ? { ...waybill, pickupId: 'P2', deliveryId: 'U1' } : waybill),
     plannedStart: '2026-10-27 08:00', plannedEnd: '2026-10-28 08:00', createdAt: '2026-10-27 06:00',
     status: '待开始', risk: '无风险', coverage: null, plate: '鲁B·K3027', driver: '陈师傅', carrier: '海信物流承运',
     issue: '监控超时', source: '监控规则', events: [stationEvent('timeout-p1', 'P1', '10-27 08:30', 1), departureEvent('timeout-p1-out', 'P1', '10-27 09:00')],

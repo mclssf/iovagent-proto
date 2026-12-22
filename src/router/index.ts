@@ -30,6 +30,16 @@ export function handleRouter(_routerList: any) {
         component: () => import('@/views/Dispatch/TmsDispatchShell.vue'),
       },
       {
+        path: '/embed/project-chat/:cid/:id?',
+        name: 'project-chat-embed',
+        component: () => import('@/views/DigitalHumans/EmbedView.vue'),
+      },
+      {
+        path: '/embed/digital-human/:id',
+        name: 'digital-human-embed',
+        component: () => import('@/views/DigitalHumans/EmbedView.vue'),
+      },
+      {
         path: '/agent-ops',
         name: 'agent-ops',
         component: () => import('@/views/AgentOpsConfig.vue'),
@@ -39,6 +49,31 @@ export function handleRouter(_routerList: any) {
         component: () => import('@/views/AgentWork/index.view.vue'),
         redirect: { name: 'agent-work-agent' },
         children: [
+          {
+            path: 'digital-employees',
+            name: 'agent-work-digital-employees',
+            component: () => import('@/views/DigitalEmployees/EmployeesView.vue'),
+          },
+          {
+            path: 'skills',
+            name: 'agent-work-skills',
+            component: () => import('@/views/AgentWork/views/skills.view.vue'),
+          },
+          {
+            path: 'my-humans',
+            name: 'agent-work-humans',
+            component: () => import('@/views/DigitalHumans/StudioView.vue'),
+          },
+          {
+            path: 'my-humans/embeds',
+            name: 'agent-work-embed-management',
+            component: () => import('@/views/DigitalHumans/EmbedManagement.vue'),
+          },
+          {
+            path: 'digital-human/:id',
+            name: 'agent-work-installed-human',
+            component: () => import('@/views/DigitalHumans/InstalledView.vue'),
+          },
           { path: 'events', name: 'agent-work-events', redirect: to=>({path:'/index/daily-tasks',query:{...to.query,taskId:to.query.taskId||'p1-status',panel:'events'}}) },
           { path: 'config', name: 'agent-work-config', redirect: '/index/knowledge-base' },
           { path: 'projects/detail', name: 'agent-work-project-detail', component: () => import('@/views/TransportV2/ProjectDetail.vue') },

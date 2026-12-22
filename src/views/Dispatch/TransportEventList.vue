@@ -1,6 +1,10 @@
 <script lang="ts" setup>
+import ReviewMarker from '@/views/PrototypeReview/ReviewMarker.vue';
 import { computed, ref } from 'vue';
 import { Icon } from '@packages/icon';
+import type { DispatchStop } from './dispatchDemo';
+import { poiLabel, usePoiDemo, type PoiStop } from './poiDemo';
+import PoiEditDialog from './PoiEditDialog.vue';
 import { strokeIconPaths } from '@/views/AgentWork/strokeIconPaths';
 
 export interface TransportEventItem {
@@ -13,7 +17,10 @@ export interface TransportEventItem {
   risk?: string;
   kind?: string;
 }
-const props = defineProps<{ events: TransportEventItem[] }>();
+const props = defineProps<{ events: TransportEventItem[]; documentId?: string; stops?: DispatchStop[] }>();
+const poi = usePoiDemo();
+const editing = ref<PoiStop>();
+const missed = computed(() => props.documentId ? (props.stops ?? []).map(stop => poi.resolve(props.documentId!, stop)).filter(point => point.missedAt) : []);
 const emit = defineEmits<{ select: [id: string] }>();
 const onlyAbnormal = ref(false);
 const expanded = ref<string[]>([]);
@@ -27,8 +34,20 @@ function icon(event: TransportEventItem) { return event.kind === 'transfer' ? st
 
 <template>
   <section class="detail-events" aria-label="运输事件流">
-    <header class="detail-events-header"><h2>运输事件 <span>{{ events.length }}</span></h2><button type="button" class="detail-filter" :class="{ 'is-active': onlyAbnormal }" :aria-pressed="onlyAbnormal" @click="onlyAbnormal = !onlyAbnormal"><Icon :svg="strokeIconPaths.filter" :size="13" />只看异常</button></header>
+    <header class="detail-events-header"><h2>运输事件 <span>{{ events.length + missed.length }}</span></h2><button type="button" class="detail-filter" :class="{ 'is-active': onlyAbnormal }" :aria-pressed="onlyAbnormal" @click="onlyAbnormal = !onlyAbnormal"><Icon :svg="strokeIconPaths.filter" :size="13" />只看异常</button></header>
     <div class="detail-event-list">
+      <article v-for="(point, index) in missed" :key="point.key" class="detail-event is-abnormal" :class="point.role === '提货' ? 'tone-warning' : 'tone-danger'">
+        <div class="detail-event-track" aria-hidden="true"><span><Icon :svg="strokeIconPaths.alert" :size="13" /></span></div>
+        <div class="detail-event-content review-target review-target-event">
+          <div class="detail-event-select">
+            <div class="detail-event-heading"><strong class="detail-event-title">未经过{{ point.role === '提货' ? '装货地' : '卸货地' }}</strong><span class="detail-badge">{{ point.confirmed ? '位置已确认' : point.risk }}</span></div>
+            <div class="detail-event-timing">{{ point.missedAt }} · 演示异常</div>
+            <div class="detail-event-place">{{ poiLabel(point) }}</div>
+          </div>
+          <button type="button" class="detail-event-expand" :data-review-open-event="index === 0 ? '' : undefined" @click="editing = point">修改位置信息</button>
+          <ReviewMarker v-if="index === 0" change="missedStop" />
+        </div>
+      </article>
       <article v-for="event in shown" :key="event.id" class="detail-event" :class="[tone(event), { 'is-abnormal': event.risk && event.risk !== '无风险', 'is-selected': selected === event.id }]">
         <div class="detail-event-track" aria-hidden="true"><span><Icon :svg="icon(event)" :size="13" /></span></div>
         <div class="detail-event-content">
@@ -40,8 +59,9 @@ function icon(event: TransportEventItem) { return event.kind === 'transfer' ? st
           <template v-if="event.detail"><button type="button" class="detail-event-expand" :aria-expanded="expanded.includes(event.id)" @click="toggle(event.id)">{{ expanded.includes(event.id) ? '收起说明' : '查看说明' }}<Icon :svg="strokeIconPaths.chevron" :size="12" /></button><p v-if="expanded.includes(event.id)" class="detail-event-supplement">{{ event.detail }}</p></template>
         </div>
       </article>
-      <p v-if="!shown.length" class="detail-events-empty">暂无{{ onlyAbnormal ? '异常' : '' }}事件</p>
+      <p v-if="!shown.length && !missed.length" class="detail-events-empty">暂无{{ onlyAbnormal ? '异常' : '' }}事件</p>
     </div>
+    <PoiEditDialog v-if="editing" :point="editing" @close="editing = undefined" />
   </section>
 </template>
 

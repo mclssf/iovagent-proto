@@ -5,6 +5,7 @@ import tailwindcss from '@tailwindcss/vite';
 import vue from '@vitejs/plugin-vue';
 import ElementPlus from 'unplugin-element-plus/vite';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { createDigitalEmployeeHandler } from './src/server/digitalEmployeeModel.mjs';
 
 function createAmapConfigScript(env: Record<string, string>) {
   return `window.__IOV_AMAP_CONFIG__=${JSON.stringify({
@@ -77,6 +78,19 @@ function amapIntegration(env: Record<string, string>): Plugin {
   };
 }
 
+function digitalEmployeeIntegration(env: Record<string, string>): Plugin {
+  const handler = createDigitalEmployeeHandler(env, { allowSsh: true });
+  return {
+    name: 'digital-employee-model',
+    configureServer(server) {
+      server.middlewares.use('/api/digital-employee-model', handler);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use('/api/digital-employee-model', handler);
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const mcpProxyHeaders: Record<string, string> = {};
@@ -92,6 +106,7 @@ export default defineConfig(({ mode }) => {
     base: env.VITE_BASE || '/',
     plugins: [
       amapIntegration(env),
+      digitalEmployeeIntegration(env),
       vue(),
       tailwindcss(),
       ElementPlus({

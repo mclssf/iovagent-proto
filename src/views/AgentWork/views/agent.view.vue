@@ -264,7 +264,7 @@ function startDeferredWaybillImport(text: string, files: File[]) {
   const matchedProject = store.projects.find(
     (project) => text.includes(project.name) || text.includes(project.name.replace(/项目$/, '')),
   );
-  store.ensureConversationStarted();
+  store.ensureConversationStarted(raw);
   const next: ChatMessage[] = [...store.agentMessages, { role: 'user', text: raw }];
   store.startDelayedAgentProcess(
     next,
@@ -435,10 +435,7 @@ const rightPanelTitle = computed(() => {
   if (isDefaultOverview.value) return '今日在途情况';
   return '今日在途预警处理结果';
 });
-const workspaceTitle = computed(() => {
-  if (store.workspaceMode === 'conversation') return store.currentConversation?.title || '新对话';
-  return '智能体工作台';
-});
+const workspaceTitle = computed(() => store.currentConversation?.title || '新对话');
 const isDynamicRightPanel = computed(() => isExternalH5Panel.value || isAnalysisReportPanel.value);
 const isRightPanelRendered = computed(
   () => isRightPanelVisible.value && isDynamicRightPanel.value,
@@ -747,6 +744,10 @@ watch(
   () => {
     scrollAgentMessagesToBottom();
     store.persistActiveConversationMessages();
+    if (!agentMessages.value.length) {
+      uploadedFiles.value = [];
+      pendingWaybillImport.value = null;
+    }
   },
   { deep: true },
 );
@@ -756,6 +757,8 @@ watch(
   () => {
     isRightPanelVisible.value = isDynamicRightPanel.value;
     isTaskCardOpen.value = false;
+    uploadedFiles.value = [];
+    pendingWaybillImport.value = null;
     scrollAgentMessagesToBottom(true);
     clearEventPanelMap();
   },

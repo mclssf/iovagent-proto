@@ -1,6 +1,5 @@
 <script lang="ts" setup>
 import { computed, ref, watch } from 'vue';
-import ReviewMarker from '@/views/PrototypeReview/ReviewMarker.vue';
 import { ElMessage } from 'element-plus';
 import { Icon } from '@packages/icon';
 import { agentWorkData } from '@/pinia/agentWork';
@@ -8,8 +7,10 @@ import { usePhase1 } from '@/pinia/phase1';
 import { useTransportV2 } from '@/pinia/transportV2';
 import { strokeIconPaths } from '@/views/AgentWork/strokeIconPaths';
 import type { P1SkillId } from '@/views/AgentWork/interface';
-import { dateText, phaseSkills, stateNames } from './catalog';
+import { dateText, phaseSkills, poiMonitorTasks, stateNames } from './catalog';
 import { hourlyResults } from './hourlyResults';
+import PoiTaskCard from './PoiTaskCard.vue';
+import { usePoiDemo } from '@/views/Dispatch/poiDemo';
 import MonitorClock from './MonitorClock.vue';
 import MonitorTaskDialog from './MonitorTaskDialog.vue';
 import { taskRule } from './ruleLanguage';
@@ -55,6 +56,10 @@ function advanceTransfer() {
 const count = (id: P1SkillId) => id === 'p1-transfer' ? transferRecords.value.length : hourlyResults(monitoring.logs, transport.orders, props.projectId, id, monitoring.now).length;
 const results = computed(() => selected.value ? hourlyResults(monitoring.logs, transport.orders, props.projectId, selected.value.id, monitoring.now, orderFilter.value) : []);
 const filtered = computed(() => phaseSkills.filter(task => `${task.name} ${task.description} ${taskRule(config.value, task.id)}`.includes(search.value.trim()) && (status.value === 'all' || (status.value === 'running' ? enabled(task.id) : !enabled(task.id)))));
+const poi = usePoiDemo();
+const poiTasks = computed(() => poiMonitorTasks
+  .filter(task => task.name.toLowerCase().includes(search.value.trim().toLowerCase())
+    && (status.value === 'all' || (status.value === 'running') === poi.settingsFor(props.projectId)[task.id])));
 watch(() => props.projectId, () => { selectedId.value = ''; orderFilter.value = ''; });
 watch(selectedId, () => { orderFilter.value = ''; showBackground.value = false; });
 
@@ -76,14 +81,12 @@ function toggle(id: P1SkillId) {
     <div class="dt-task-column">
       <MonitorClock />
       <div class="dt-list-toolbar">
-        <div class="dt-list-heading"><span>{{ phaseSkills.length }} 项监听任务 <span class="dt-secondary">· {{ phaseSkills.filter(task => enabled(task.id)).length }} 项已开启</span></span></div>
+        <div class="dt-list-heading"><span>{{ phaseSkills.length + poiMonitorTasks.length }} 项监听任务 <span class="dt-secondary">· {{ phaseSkills.filter(task => enabled(task.id)).length + Number(poi.settingsFor(projectId).merge) + Number(poi.settingsFor(projectId).sync) }} 项已开启</span></span></div>
         <div class="dt-filters"><div class="dt-search"><Icon :svg="strokeIconPaths.search" :size="14" /><input v-model="search" aria-label="搜索监听任务" placeholder="搜索监听任务" /></div><select v-model="status" aria-label="监听任务状态筛选"><option value="all">全部状态</option><option value="running">已开启</option><option value="paused">已停止</option></select></div>
       </div>
       <section class="dt-task-area" data-review-task-list aria-label="在途监听任务列表" @review-show-tasks="search = ''; status = 'all'">
-        <div v-if="filtered.length" class="dt-task-grid">
-          <article v-for="task in filtered" :key="task.id" class="dt-task-card" :class="{ selected: selectedId === task.id, 'review-target review-target-task': task.id === 'p1-highway' || task.id === 'p1-transfer' }">
-            <ReviewMarker v-if="task.id === 'p1-highway'" change="highway" />
-            <ReviewMarker v-if="task.id === 'p1-transfer'" change="transfer" />
+        <div v-if="filtered.length || poiTasks.length" class="dt-task-grid">
+          <article v-for="task in filtered" :key="task.id" class="dt-task-card" :class="{ selected: selectedId === task.id }">
             <component :is="task.id === 'p1-highway' ? 'div' : 'button'" class="dt-task-main"
               v-bind="task.id === 'p1-highway' ? {} : { type: 'button', 'aria-label': `查看任务 ${task.name}`, 'aria-pressed': selectedId === task.id }"
               @click="task.id !== 'p1-highway' && (selectedId = task.id)">
@@ -99,6 +102,7 @@ function toggle(id: P1SkillId) {
               </div>
             </footer>
           </article>
+          <PoiTaskCard v-for="task in poiTasks" :key="task.id" :type="task.id" :project-id="projectId" />
         </div>
         <div v-else class="dt-empty compact">没有匹配的监听任务</div>
       </section>

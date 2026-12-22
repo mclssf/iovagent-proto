@@ -1,3 +1,32 @@
+import type { AreaType } from './views/knowledgeBase/mockData';
+
+/** 对话内待确认的敏感区域点位（由用户输入的经纬度 + 范围解析而来） */
+export interface SensitiveAreaDraft {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+  /** 敏感半径（米） */
+  radiusM: number;
+  areaType: AreaType;
+  stayThresholdMin: number;
+  region: string;
+  address: string;
+  remark: string;
+  /** pending 待用户确认｜confirmed 已入库｜cancelled 已取消 */
+  resolveState: 'pending' | 'confirmed' | 'cancelled';
+  /** 原始输入，便于追溯 */
+  rawInput: string;
+  /** 来源：text 对话文本｜file Excel/CSV 附件 */
+  origin: 'text' | 'file';
+  /** Excel 行号（origin=file 时有值），便于对账 */
+  sourceRow?: number;
+  /** 与批次内哪一条坐标重复（1 起，0 表示不重复） */
+  duplicateOf?: number;
+  /** 解析失败原因（有值时该条不参与入库，仅在卡片里列出供人工核对） */
+  parseError?: string;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -21,6 +50,7 @@ export interface ProjectMailbox {
 
 export interface AgentConversation {
   id: string;
+  projectId: string;
   messages: ChatMessage[];
   title: string;
   updatedAt: string;
@@ -45,6 +75,9 @@ export interface TmsSyncCustomer {
 
 export type PageId =
   | 'agent'
+  | 'skills'
+  | 'digitalEmployees'
+  | 'humans'
   | 'analytics'
   | 'cargoSources'
   | 'cargoQuotes'

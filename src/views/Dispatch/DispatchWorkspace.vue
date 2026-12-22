@@ -1,8 +1,6 @@
 <script lang="ts" setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import ReviewMarker from '@/views/PrototypeReview/ReviewMarker.vue';
-import { ElPopover } from 'element-plus';
 import { agentWorkData } from '@/pinia/agentWork';
 
 import { convertGpsCoordinates, loadAMap, searchDrivingRoute, type AMapCoordinate } from '@/utils/amap';
@@ -15,6 +13,8 @@ import { findTollStation } from './dispatchMapPoi';
 import { fenceMapRows, transportEventMapRows, transportEventSubtitle, dispatchInfoContent, dispatchMarkerContent } from './dispatchMapVisual';
 import { primaryDispatch, type DispatchScenario } from './dispatchScenarios';
 import { useMonitoringDemo } from './monitoringDemo';
+import PoiRoute from './PoiRoute.vue';
+import { poiLabel, usePoiDemo } from './poiDemo';
 import DispatchDetailFields from './DispatchDetailFields.vue';
 import VehicleDriverList from './VehicleDriverList.vue';
 import ScenarioTransportDetail from './ScenarioTransportDetail.vue';
@@ -25,6 +25,7 @@ const route = useRoute();
 const router = useRouter();
 const work = agentWorkData();
 const demo = useMonitoringDemo();
+const poi = usePoiDemo();
 const isDetail = computed(() => Boolean(route.params.dispatchId));
 const allDispatches = computed(() => demo.dispatches);
 const detailDispatch = computed(() => allDispatches.value.find(item => item.id === route.params.dispatchId));
@@ -58,7 +59,7 @@ const stopMapPositions = new Map<string, AMapCoordinate>();
 const layerMarkers: Record<MapLayer, AMap.Marker[]> = { stations: [], highwayIn: [], highwayOut: [], gap: [], parking: [], transfer: [], deviation: [] };
 const deviationLines: AMap.Polyline[] = [];
 
-const stopById = Object.fromEntries(stops.map(stop => [stop.id, stop]));
+function relatedStops(item: (typeof waybills)[number]) { return primaryDispatch.stops.filter(stop => [item.pickupId, item.deliveryId].includes(stop.id)); }
 const plannedStart = `2026-${transferEvents.filter(event => event.stage === 'loading' && event.plannedAt).map(event => event.plannedAt!).sort()[0] ?? ''}`;
 const plannedEnd = `2026-${transferEvents.filter(event => event.stage === 'arrived' && event.plannedAt).map(event => event.plannedAt!).sort().at(-1) ?? ''}`;
 const listPlates = tracks.map(track => vehiclePlates[track.vehicle]);
@@ -67,14 +68,13 @@ const listRisk = computed(() => demo.riskFor(primaryDispatch));
 const trackStart = computed(() => demo.trackStartFor(primaryDispatch));
 const filteredDispatches = computed(() => allDispatches.value.filter(dispatch => {
   const keyword = dispatchKeyword.value.trim().toLowerCase();
-  return (!keyword || `${dispatch.id} ${dispatch.plate} ${dispatch.stops.map(stop => `${stop.city} ${stop.name}`).join(' ')} ${dispatch.waybills.map(item => item.id).join(' ')}`.toLowerCase().includes(keyword))
+  return (!keyword || `${dispatch.id} ${dispatch.plate} ${dispatch.stops.map(stop => `${stop.city} ${poiLabel(poi.resolve(dispatch.id, stop))}`).join(' ')} ${dispatch.waybills.map(item => item.id).join(' ')}`.toLowerCase().includes(keyword))
     && (dispatchStatusFilter.value === '全部' || dispatchStatusFilter.value === demo.statusFor(dispatch))
     && (dispatchRiskFilter.value === '全部' || dispatchRiskFilter.value === demo.riskFor(dispatch))
     && (!plannedStartFilter.value || dispatch.plannedStart.slice(0, 10) >= plannedStartFilter.value)
     && (!plannedEndFilter.value || dispatch.plannedEnd.slice(0, 10) <= plannedEndFilter.value);
 }));
 function dispatchStopsByRole(dispatch: DispatchScenario, role: '提货' | '卸货') { return dispatch.stops.filter(stop => stop.role === role); }
-function dispatchCityLabel(dispatch: DispatchScenario, role: '提货' | '卸货') { return [...new Set(dispatchStopsByRole(dispatch, role).map(stop => stop.city))].join('、'); }
 function dispatchTags(dispatch: DispatchScenario) {
   const pickups = dispatchStopsByRole(dispatch, '提货').length;
   const deliveries = dispatchStopsByRole(dispatch, '卸货').length;
@@ -87,6 +87,7 @@ const transferRecords = computed(() => demo.transferRequests.filter(request => r
 })));
 const transferRecord = computed(() => transferRecords.value[0]);
 const coverage = trackCoverage();
+const reviewDispatch = computed(() => filteredDispatches.value.find(dispatch => dispatch.stops.some(stop => poi.resolve(dispatch.id, stop).risk)) ?? filteredDispatches.value[0]);
 const dispatchCount = computed(() => filteredDispatches.value.length);
 const linkedWaybillCount = computed(() => filteredDispatches.value.reduce((sum, dispatch) => sum + dispatch.waybills.length, 0));
 const highRiskCount = computed(() => filteredDispatches.value.filter(dispatch => demo.riskFor(dispatch) === '高风险').length);
@@ -96,9 +97,8 @@ const averageCoverage = computed(() => {
   return values.length ? `${(values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(1)}%` : '—';
 });
 const visibleWaybills = computed(() => waybills.filter(item => {
-  const pickup = stopById[item.pickupId]?.name ?? '';
-  const delivery = stopById[item.deliveryId]?.name ?? '';
-  return `${item.id} ${pickup} ${delivery}`.toLowerCase().includes(search.value.trim().toLowerCase());
+  const location = relatedStops(item).map(stop => poiLabel(poi.resolve(primaryDispatch.id, stop))).join(' ');
+  return `${item.id} ${location}`.toLowerCase().includes(search.value.trim().toLowerCase());
 }));
 const visibleEvents = computed(() => {
   const events: DispatchEvent[] = demo.eventsFor(primaryDispatch).map(event => ({ ...event, ...eventOverrides.value[event.id] }));
@@ -383,7 +383,7 @@ onBeforeUnmount(() => { mapRevision++; map?.destroy(); map = null; });
     <template v-if="!isDetail">
       <div class="dispatch-list-top">
       <header class="dispatch-header">
-        <div class="review-target review-target-route"><h1>调度单列表</h1><ReviewMarker change="dispatch" /></div>
+        <div><h1>调度单列表</h1></div>
       </header>
       <section class="dispatch-list-intro" aria-label="调度单汇总">
         <div><strong>{{ dispatchCount }}</strong><span>调度单数量</span></div><div><strong>{{ linkedWaybillCount }}</strong><span>关联运单数量</span></div><div><strong>{{ highRiskCount }}</strong><span>高风险</span></div><div><strong>{{ lowRiskCount }}</strong><span>低风险</span></div><div><strong>{{ averageCoverage }}</strong><span>平均轨迹完整率</span></div>
@@ -398,14 +398,11 @@ onBeforeUnmount(() => { mapRevision++; map?.destroy(); map = null; });
         <label>至<input v-model="plannedEndFilter" type="date" :min="plannedStartFilter || undefined" /></label>
       </section>
       <section class="dispatch-list-table" aria-label="调度单列表">
-        <div class="dispatch-list-scroll"><div class="dispatch-table-head"><span>调度单</span><span>线路</span><span class="review-target review-target-route">计划开始<ReviewMarker change="window" /></span><span>计划结束</span><span>车辆</span><span>状态</span><span>风险</span><span>轨迹完整率</span><span>操作</span></div>
+        <div class="dispatch-list-scroll"><div class="dispatch-table-head"><span>调度单</span><span>线路</span><span>计划开始</span><span>计划结束</span><span>车辆</span><span>状态</span><span>风险</span><span>轨迹完整率</span><span>操作</span></div>
         <div v-for="dispatch in filteredDispatches" :key="dispatch.id" class="dispatch-table-row">
           <div class="dispatch-list-identity"><strong>{{ dispatch.id }}</strong><small>{{ dispatch.waybills.length }} 条关联运单</small><div class="dispatch-list-tags"><span v-for="tag in dispatchTags(dispatch)" :key="tag" class="dispatch-tag" :class="{ warning: tag === '多车运输' }">{{ tag }}</span></div></div>
           <div class="dispatch-list-route">
-            <span>{{ dispatchCityLabel(dispatch, '提货') }}</span>
-            <ElPopover trigger="click" placement="bottom-start" :width="250"><template #reference><button class="dispatch-stop-count" :aria-label="`查看${dispatch.id}提货地点`">（{{ dispatchStopsByRole(dispatch, '提货').length }} 处）</button></template><div class="dispatch-stop-popover"><strong>提货地点</strong><ul><li v-for="stop in dispatchStopsByRole(dispatch, '提货')" :key="stop.id">{{ stop.name }}</li></ul></div></ElPopover>
-            <b aria-hidden="true">→</b><span>{{ dispatchCityLabel(dispatch, '卸货') }}</span>
-            <ElPopover trigger="click" placement="bottom-start" :width="250"><template #reference><button class="dispatch-stop-count" :aria-label="`查看${dispatch.id}卸货地点`">（{{ dispatchStopsByRole(dispatch, '卸货').length }} 处）</button></template><div class="dispatch-stop-popover"><strong>卸货地点</strong><ul><li v-for="stop in dispatchStopsByRole(dispatch, '卸货')" :key="stop.id">{{ stop.name }}</li></ul></div></ElPopover>
+            <PoiRoute :review="dispatch === reviewDispatch" :document-id="dispatch.id" :stops="dispatch.stops" />
           </div>
           <div class="dispatch-list-times">{{ dispatch.plannedStart }}<small>监控开始 {{ demo.windowFor(dispatch).start }}</small></div><div class="dispatch-list-times">{{ dispatch.plannedEnd }}<small>监控结束 {{ demo.windowFor(dispatch).end }}</small></div>
           <div class="dispatch-list-plates"><VehicleDriverList :plates="dispatch.plate" :drivers="dispatch.driver" :unregistered-plates="dispatch.unregisteredPlates" /><small>{{ dispatch.carrier }}</small></div><div><span class="dispatch-tag" :class="demo.statusFor(dispatch) === '已完成' ? 'success' : 'muted'">{{ demo.statusFor(dispatch) }}</span><small v-if="demo.endReason(dispatch) === '超时'">超时结束</small></div>
@@ -449,12 +446,13 @@ onBeforeUnmount(() => { mapRevision++; map?.destroy(); map = null; });
             <button :class="{ active: eventTab === 'events' }" @click="eventTab = 'events'">运输事件</button>
             <button :class="{ active: eventTab === 'waybills' }" @click="eventTab = 'waybills'">关联运单 <span>{{ waybills.length }}</span></button>
           </nav>
-          <TransportEventList v-if="eventTab === 'events'" :events="eventList" @select="id => { const event = visibleEvents.find(item => item.id === id); if (event) chooseEvent(event); }" />
+          <TransportEventList v-if="eventTab === 'events'" :events="eventList" :document-id="primaryDispatch.id" :stops="primaryDispatch.stops"
+            @select="id => { const event = visibleEvents.find(item => item.id === id); if (event) chooseEvent(event); }" />
           <div v-else-if="eventTab === 'waybills'" class="dispatch-waybill-tab">
             <div class="dispatch-waybill-search"><span>共 {{ visibleWaybills.length }} 条运单</span><input v-model="search" aria-label="搜索运单或地点" placeholder="搜索单号 / 提货地 / 卸货地" /></div>
             <div class="dispatch-waybill-list">
               <article v-for="item in visibleWaybills" :key="item.id" class="dispatch-waybill-item">
-                <div class="dispatch-waybill-item-main"><div><div class="dispatch-waybill-item-head"><strong>{{ item.id }}</strong><span class="dispatch-tag success">{{ item.status }}</span></div><div class="dispatch-waybill-route"><span>{{ stopById[item.pickupId]?.name }}</span><b aria-hidden="true">→</b><span>{{ stopById[item.deliveryId]?.name }}</span></div></div><div class="dispatch-waybill-actions"><button :aria-label="`查看运单 ${item.id}`" @click="openWaybill(item.id)">查看运单</button></div></div>
+                <div class="dispatch-waybill-item-main"><div><div class="dispatch-waybill-item-head"><strong>{{ item.id }}</strong><span class="dispatch-tag success">{{ item.status }}</span></div><div class="dispatch-waybill-route"><PoiRoute :document-id="primaryDispatch.id" :stops="relatedStops(item)" /></div></div><div class="dispatch-waybill-actions"><button :aria-label="`查看运单 ${item.id}`" @click="openWaybill(item.id)">查看运单</button></div></div>
               </article>
               <p v-if="!visibleWaybills.length" class="dispatch-empty">没有匹配的运单</p>
             </div>

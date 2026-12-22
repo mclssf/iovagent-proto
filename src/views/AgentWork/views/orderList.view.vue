@@ -8,6 +8,8 @@ import { agentWorkData } from '@/pinia/agentWork';
 import { allDispatches as staticDispatches, pendingDispatch, type DispatchScenario } from '@/views/Dispatch/dispatchScenarios';
 import { stopForWaybill } from '@/views/Dispatch/dispatchScenarios';
 import { useMonitoringDemo } from '@/views/Dispatch/monitoringDemo';
+import PoiRoute from '@/views/Dispatch/PoiRoute.vue';
+import { poiLabel, usePoiDemo } from '@/views/Dispatch/poiDemo';
 import VehicleDriverList from '@/views/Dispatch/VehicleDriverList.vue';
 
 import { strokeIconPaths } from '../strokeIconPaths';
@@ -20,6 +22,7 @@ const props = defineProps<{
 
 const store = agentWorkData();
 const demo = useMonitoringDemo();
+const poi = usePoiDemo();
 const router = useRouter();
 const {
   ordersRiskFilter,
@@ -48,9 +51,12 @@ const allOrders = computed(() => {
     const dispatch = dispatchForOrder(o.id);
     const waybill = dispatch?.waybills.find(item => item.id === o.id);
     return dispatch && waybill ? { ...o,
+      documentId: dispatch.id,
+      stops: dispatch.stops.filter(stop => [waybill.pickupId, waybill.deliveryId].includes(stop.id)),
+      route: dispatch.stops.filter(stop => [waybill.pickupId, waybill.deliveryId].includes(stop.id)).map(stop => poiLabel(poi.resolve(dispatch.id, stop))).join(' → '),
       status: dispatch.id !== pendingDispatch.id ? demo.statusForWaybill(dispatch, waybill.pickupId, waybill.deliveryId) : '待开始',
       risk: demo.riskForWaybill(dispatch, waybill.pickupId, waybill.deliveryId),
-    } : o;
+    } : { ...o, documentId: '', stops: [] };
   });
 });
 const displayedOrders = computed(() => allOrders.value.filter(o =>
@@ -79,11 +85,12 @@ const riskDispatchesFiltered = computed(() => allDispatches.value.filter(dispatc
     && (!keyword || searchText.includes(keyword));
 }));
 
-function dispatchRoute(dispatch: DispatchScenario) {
-  const pickups = dispatch.stops.filter(stop => stop.role === '提货');
-  const deliveries = dispatch.stops.filter(stop => stop.role === '卸货');
-  return `${pickups[0]?.city ?? ''}（${pickups.length} 处）→ ${deliveries[0]?.city ?? ''}（${deliveries.length} 处）`;
-}
+const reviewOrder = computed(() => {
+  const orders = isOrders() ? displayedOrders.value : riskWaybillsFiltered.value;
+  return orders.find(order => order.stops.some(stop => poi.resolve(order.documentId, stop).risk))
+    ?? orders.find(order => order.stops.length);
+});
+const reviewDispatch = computed(() => riskDispatchesFiltered.value.find(dispatch => dispatch.stops.some(stop => poi.resolve(dispatch.id, stop).risk)) ?? riskDispatchesFiltered.value[0]);
 
 function openDispatchRisk(dispatch: DispatchScenario) {
   if (demo.beforeStart(dispatch)) return;
@@ -284,7 +291,7 @@ function generateRiskBrief() {
                 <div class="mt-0.5 text-xs leading-relaxed text-slate-500"><VehicleDriverList :plates="o.plate" :drivers="o.driver" :unregistered-plates="o.unregisteredPlates" /></div>
               </td>
               <td class="px-4 py-4 align-middle">
-                <div class="font-semibold text-slate-800">{{ o.route }}</div>
+                <div class="font-semibold text-slate-800"><PoiRoute v-if="o.documentId" :review="o === reviewOrder" :document-id="o.documentId" :stops="o.stops" /><template v-else>{{ o.route }}</template></div>
                 <div class="mt-0.5 text-xs leading-relaxed text-slate-400">
                   {{ o.carrier }}
                 </div>
@@ -326,7 +333,7 @@ function generateRiskBrief() {
           <tbody class="divide-y divide-[#ededea] bg-white">
             <tr v-for="dispatch in riskDispatchesFiltered" :key="dispatch.id" class="hover:bg-[#f7f7f5]">
               <td class="px-4 py-4 font-semibold text-slate-900">{{ dispatch.id }}</td>
-              <td class="px-4 py-4 text-slate-800">{{ dispatchRoute(dispatch) }}<div class="mt-1 text-xs text-slate-500">{{ dispatch.plate }}</div></td>
+              <td class="px-4 py-4 text-slate-800"><PoiRoute :review="dispatch === reviewDispatch" :document-id="dispatch.id" :stops="dispatch.stops" /><div class="mt-1 text-xs text-slate-500">{{ dispatch.plate }}</div></td>
               <td class="px-4 py-4"><span :class="tableRiskPillClass(demo.riskFor(dispatch))">{{ demo.riskFor(dispatch) }}</span></td>
               <td class="px-4 py-4 text-slate-800">{{ dispatch.issue }}<div class="mt-1 text-xs text-slate-500">{{ dispatch.source }}</div></td>
               <td class="px-4 py-4 text-slate-700">{{ dispatch.waybills.length }} 条</td>

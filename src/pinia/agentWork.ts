@@ -26,6 +26,7 @@ import { defineStore } from 'pinia';
 
 import { cargoQuoteSeedData, cargoSeedData, privateCapacitySeedData } from '@/views/AgentWork/capacityData';
 import { currentStage, milestoneTime, validateMilestoneTime } from '@/views/AgentWork/orderDetailTimeline';
+import { hasVehiclePredictionIntent, predictionSetupMessage } from '@/views/AgentWork/vehiclePredictionSkill';
 import { extractMcpPrompt, runMcpPrompt } from '@/views/AgentWork/mcpClient';
 import { getRiskOrders, summarizeOrders } from '@/views/AgentWork/utils';
 import { ensureRequiredMonitorSkills } from '@/views/AgentWork/dailyTasks';
@@ -175,12 +176,26 @@ const projectsSeed: Project[] = [
   },
 ];
 
-const projectWelcomeMessages: ChatMessage[] = [
-  { role: 'agent', text: '今日已同步 128 单，已加入在途监控 128 单。当前高风险 6 单、低风险 11 单。' },
-  { role: 'agent', text: '发现 2 单非目的地物流园长停、1 单 GPS 轨迹疑似造假，建议优先复核。' },
-];
+const conversationStorageKey = 'iovagent-v31-project-conversations';
 
-const conversationSeeds: AgentConversation[] = [];
+function loadProjectConversations(): AgentConversation[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(conversationStorageKey) ?? '[]');
+    if (Array.isArray(stored)) {
+      return stored.filter((item): item is AgentConversation =>
+        typeof item?.id === 'string' && typeof item.projectId === 'string'
+        && typeof item.title === 'string' && Array.isArray(item.messages))
+        .map(item => ({ ...item, messages: stopPendingChatMessages(item.messages) }));
+    }
+  } catch { /* The prototype can keep conversations in memory. */ }
+  return [];
+}
+
+function stopPendingChatMessages(messages: ChatMessage[]) {
+  return messages.map(message => ['处理中', '调用中'].includes(message.status ?? '')
+    ? { ...message, status: '已中止', text: '处理已中止，请重新发送消息。', steps: undefined, progressMode: false }
+    : message);
+}
 
 function cloneChatMessages(messages: ChatMessage[]) {
   return messages.map((message) => ({
@@ -1370,23 +1385,24 @@ function createOrderEventProcessMessage(result: string, status = '已完成', st
 export const agentWorkData = defineStore('agentWork', {
   state: () => {
     const defaultCargoDateRange = createDefaultRecentWeekDateRange();
+    const projects = restoreMailboxProjects(projectsSeed).map(project => ({
+      ...project,
+      skillIds: ensureRequiredMonitorSkills(migrateCapacitySkillIds(project.skillIds ?? [])),
+    }));
     return {
       ordersStartDate: defaultOrdersDateRange.start,
       ordersEndDate: defaultOrdersDateRange.end,
-      projects: restoreMailboxProjects(projectsSeed).map((project) => ({ ...project, skillIds: ensureRequiredMonitorSkills(migrateCapacitySkillIds(project.skillIds ?? [])) })) as Project[],
-      recentConversations: conversationSeeds.map((conversation) => ({
-        ...conversation,
-        messages: conversation.messages.map((message) => ({ ...message })),
-      })) as AgentConversation[],
+      projects,
+      recentConversations: loadProjectConversations(),
       tmsSyncCustomers: loadTmsSyncCustomers(),
-      currentProjectId: 'P-HX',
+      currentProjectId: projects[0]?.id ?? '',
       currentConversationId: '',
       workspaceMode: 'project' as AgentWorkspaceMode,
       showProjectModal: false,
       downloadTask: null as DownloadTask | null,
       selectedOrder: { ...ordersSeedData[0]! } as Order,
       agentInput: '',
-      agentMessages: projectWelcomeMessages.map((message) => ({ ...message })) as ChatMessage[],
+      agentMessages: [] as ChatMessage[],
       rightPanel: 'overview',
       externalH5Title: '',
       externalH5Url: '',
@@ -1450,7 +1466,8 @@ export const agentWorkData = defineStore('agentWork', {
       return state.projects.find((p) => p.id === state.currentProjectId) ?? state.projects[0]!;
     },
     currentConversation(state): AgentConversation | null {
-      return state.recentConversations.find((conversation) => conversation.id === state.currentConversationId) ?? null;
+      return state.recentConversations.find(conversation =>
+        conversation.id === state.currentConversationId && conversation.projectId === state.currentProjectId) ?? null;
     },
     ordersFiltered(state): Order[] {
       return state.ordersSeed.filter(
@@ -1792,31 +1809,35 @@ export const agentWorkData = defineStore('agentWork', {
       ];
       ElMessage.success(`演示：已从 ${fileName} 导入 1 条熟车运力`);
     },
+    persistProjectConversations() {
+      try { localStorage.setItem(conversationStorageKey, JSON.stringify(this.recentConversations)); }
+      catch { /* The current session remains usable. */ }
+    },
     persistActiveConversationMessages() {
-      if (this.workspaceMode !== 'conversation' || !this.currentConversationId) return;
-      this.recentConversations = this.recentConversations.map((conversation) =>
-        conversation.id === this.currentConversationId
-          ? {
-              ...conversation,
-              messages: cloneChatMessages(this.agentMessages),
-              updatedAt: '刚刚',
-            }
-          : conversation,
-      );
+      if (!this.currentConversation) return;
+      this.currentConversation.messages = cloneChatMessages(this.agentMessages);
+      this.persistProjectConversations();
+    },
+    stopActiveConversation() {
+      clearAgentProcessTimers();
+      this.agentMessages = stopPendingChatMessages(this.agentMessages);
+      this.persistActiveConversationMessages();
     },
     startNewConversation() {
-      this.persistActiveConversationMessages();
-      this.workspaceMode = 'conversation';
+      this.stopActiveConversation();
+      this.workspaceMode = 'project';
       this.currentConversationId = '';
       this.agentMessages = [];
       this.agentInput = '';
       this.rightPanel = 'overview';
     },
     openConversation(conversationId: string) {
-      this.persistActiveConversationMessages();
-      const conversation = this.recentConversations.find((item) => item.id === conversationId);
+      if (conversationId === this.currentConversationId) return;
+      const conversation = this.recentConversations.find(item =>
+        item.id === conversationId && item.projectId === this.currentProjectId);
       if (!conversation) return;
-      this.workspaceMode = 'conversation';
+      this.stopActiveConversation();
+      this.workspaceMode = 'project';
       this.currentConversationId = conversation.id;
       this.agentMessages = cloneChatMessages(conversation.messages);
       this.agentInput = '';
@@ -1824,30 +1845,35 @@ export const agentWorkData = defineStore('agentWork', {
     },
     renameConversation(conversationId: string, title: string) {
       const normalizedTitle = title.trim();
-      if (!normalizedTitle) return;
-      this.recentConversations = this.recentConversations.map((conversation) =>
-        conversation.id === conversationId ? { ...conversation, title: normalizedTitle } : conversation,
-      );
+      const conversation = this.recentConversations.find(item =>
+        item.id === conversationId && item.projectId === this.currentProjectId);
+      if (!normalizedTitle || !conversation) return;
+      conversation.title = normalizedTitle;
+      this.persistProjectConversations();
+    },
+    deleteConversation(conversationId: string) {
+      if (this.currentConversationId === conversationId) this.startNewConversation();
+      this.recentConversations = this.recentConversations.filter(item =>
+        item.id !== conversationId || item.projectId !== this.currentProjectId);
+      this.persistProjectConversations();
     },
     startExampleConversation(title: string, messages: ChatMessage[]) {
       this.startNewConversation();
-      this.ensureConversationStarted();
-      this.renameConversation(this.currentConversationId, title);
+      this.ensureConversationStarted(title);
       this.agentMessages = cloneChatMessages(messages).map(message => message.role === 'agent' ? { ...message, text: `演示案例：${message.text ?? ''}` } : message);
       this.persistActiveConversationMessages();
     },
-    ensureConversationStarted() {
-      if (this.workspaceMode !== 'conversation' || this.currentConversationId) return;
-      const conversationId = `C${Date.now()}`;
-      this.recentConversations = [
-        {
-          id: conversationId,
-          title: '对第一项对话的总结',
-          updatedAt: '刚刚',
-          messages: [],
-        },
-        ...this.recentConversations,
-      ];
+    ensureConversationStarted(text: string) {
+      if (this.currentConversationId || !this.currentProjectId) return;
+      const conversationId = `C${browserUuid()}`;
+      const summary = Array.from(text.trim().split(/\r?\n/, 1)[0] ?? '');
+      this.recentConversations.unshift({
+        id: conversationId,
+        projectId: this.currentProjectId,
+        title: summary.length > 30 ? `${summary.slice(0, 30).join('')}…` : summary.join('') || '新对话',
+        updatedAt: '刚刚',
+        messages: [],
+      });
       this.currentConversationId = conversationId;
     },
     submitTmsSyncCustomer(payload: Pick<TmsSyncCustomer, 'account' | 'enterpriseCid' | 'password' | 'systemUrl' | 'userPhone'>) {
@@ -1902,13 +1928,8 @@ export const agentWorkData = defineStore('agentWork', {
       }, 1200);
     },
     switchProject(p: Project) {
-      this.persistActiveConversationMessages();
-      this.workspaceMode = 'project';
-      this.currentConversationId = '';
+      this.startNewConversation();
       this.currentProjectId = p.id;
-      this.agentMessages = cloneChatMessages(projectWelcomeMessages);
-      this.agentInput = '';
-      this.rightPanel = 'overview';
       ElMessage.success(`已切换到：${p.name}`);
     },
     openAddProjectModal() {
@@ -1918,8 +1939,7 @@ export const agentWorkData = defineStore('agentWork', {
       this.showProjectModal = false;
     },
     addDemoProject(address = '金隅水泥') {
-      this.workspaceMode = 'project';
-      this.currentConversationId = '';
+      this.startNewConversation();
       this.projects = [
         {
           id: `P00${this.projects.length + 1}`,
@@ -1983,8 +2003,7 @@ export const agentWorkData = defineStore('agentWork', {
     addSkillProject(name: string, skillNames: string[], skillIds: string[], mailbox?: ProjectMailbox) {
       const projectId = `P${browserUuid()}`;
       const skillSummary = skillNames.length > 0 ? skillNames.join(' / ') : '内置技能';
-      this.workspaceMode = 'project';
-      this.currentConversationId = '';
+      this.startNewConversation();
       this.projects = [
         {
           id: projectId,
@@ -2019,8 +2038,7 @@ export const agentWorkData = defineStore('agentWork', {
     },
     updateSkillProject(projectId: string, name: string, skillNames: string[], skillIds: string[], mailbox?: ProjectMailbox) {
       const skillSummary = skillNames.length > 0 ? skillNames.join(' / ') : '内置技能';
-      this.workspaceMode = 'project';
-      this.currentConversationId = '';
+      this.startNewConversation();
       this.projects = this.projects.map((project) =>
         project.id === projectId
           ? {
@@ -2040,6 +2058,8 @@ export const agentWorkData = defineStore('agentWork', {
       ElMessage.success('项目已更新');
     },
     removeProjectAt(index: number) {
+      const id = this.projects[index]?.id;
+      if (id === this.currentProjectId) this.startNewConversation();
       this.projects = this.projects.filter((_, idx) => idx !== index);
       persistMailboxProjects(this.projects);
       useAgentDailyTasks().syncProjects(this.projects, this.ordersSeed);
@@ -2076,8 +2096,13 @@ export const agentWorkData = defineStore('agentWork', {
       clearAgentProcessTimers();
       const raw = text ?? this.agentInput;
       if (!raw.trim()) return;
-      this.ensureConversationStarted();
+      this.ensureConversationStarted(raw);
       const next: ChatMessage[] = [...this.agentMessages, { role: 'user', text: raw }];
+      if (hasVehiclePredictionIntent(raw)) {
+        this.agentMessages = [...next, { role: 'agent', text: predictionSetupMessage(attachments.map(file => file.name)) }];
+        this.agentInput = '';
+        return;
+      }
       const pendingMessage = this.agentMessages[this.agentMessages.length - 1];
       if (/(配置|阈值|监听|发车阶段|运输阶段|到达阶段)/.test(raw) && /(调整|修改|设置|关闭|开启)/.test(raw)) {
         if(this.workspaceMode!=='project'){this.agentMessages=[...next,{role:'agent',text:'请先选择项目，明确客户默认或项目配置范围。'}];this.agentInput='';return;}
@@ -2098,7 +2123,7 @@ export const agentWorkData = defineStore('agentWork', {
           try {
             const taskId = useAgentDailyTasks().saveTask(this.workspaceMode === 'project' ? this.currentProjectId : '', {
               name: '', trigger: 'once', eventType: 'parking', threshold: 30, fenceId: '', time: '18:00', prompt: asyncPrompt, confirmBeforeSend: true, attachments,
-            }, undefined, { origin: 'workbench', conversationId: this.workspaceMode === 'conversation' ? this.currentConversationId : undefined });
+            }, undefined, { origin: 'workbench', conversationId: this.currentConversationId || undefined });
             this.agentMessages = [...next, { role: 'agent', text: `已识别需要调用“${asyncTool.name}”异步工具，已创建普通任务，仅执行一次。\n任务将独立处理，完成后的文字结果和下载文件会出现在任务运行事件中，你可以继续当前对话。`, dailyTaskId: taskId }];
           } catch (error) {
             this.agentMessages = [...next, { role: 'agent', text: `普通任务未创建：${(error as Error).message}。` }];
@@ -2332,6 +2357,7 @@ export const agentWorkData = defineStore('agentWork', {
           });
 
           if (isComplete) {
+            this.persistActiveConversationMessages();
             ElMessage.success('车辆历史到访核验完成');
             clearAgentProcessTimers();
           }
@@ -2372,7 +2398,10 @@ export const agentWorkData = defineStore('agentWork', {
             };
           });
 
-          if (isComplete) clearAgentProcessTimers();
+          if (isComplete) {
+            this.persistActiveConversationMessages();
+            clearAgentProcessTimers();
+          }
         }, (stepIndex + 1) * spreadsheetProcessStepInterval);
         agentProcessTimers.push(timer);
       });
@@ -2411,6 +2440,7 @@ export const agentWorkData = defineStore('agentWork', {
           });
 
           if (isComplete) {
+            this.persistActiveConversationMessages();
             onComplete();
             clearAgentProcessTimers();
           }
@@ -2435,8 +2465,10 @@ export const agentWorkData = defineStore('agentWork', {
         },
       ];
 
+      const pendingMessage = this.agentMessages[messageIndex];
       try {
         const result = await runMcpPrompt(prompt);
+        if (this.agentMessages[messageIndex] !== pendingMessage) return;
         this.agentMessages = this.agentMessages.map((message, index) => {
           if (index !== messageIndex) return message;
           return {
@@ -2447,6 +2479,7 @@ export const agentWorkData = defineStore('agentWork', {
           };
         });
       } catch (error) {
+        if (this.agentMessages[messageIndex] !== pendingMessage) return;
         this.agentMessages = this.agentMessages.map((message, index) => {
           if (index !== messageIndex) return message;
           return {
@@ -2456,6 +2489,7 @@ export const agentWorkData = defineStore('agentWork', {
           };
         });
       }
+      this.persistActiveConversationMessages();
     },
   },
 });
