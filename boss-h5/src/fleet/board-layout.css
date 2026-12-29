@@ -1,0 +1,100 @@
+.board-page,
+.board-page * {
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.board-page {
+  height: 100vh;
+  height: 100dvh;
+  font-size: 16px;
+  color: #1b2433;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  max-width: 540px;
+  margin: 0 auto;
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  background: #1f2430;
+}
+
+.board-page input {
+  font: inherit;
+  color: inherit;
+}
+
+.board-page button {
+  text-align: inherit;
+}
+
+.board-page button:disabled {
+  cursor: default;
+}
+
+.board-page nav {
+  display: flex;
+  justify-content: center;
+  padding: 5px 0;
+  padding-top: calc(5px + env(safe-area-inset-top));
+}
+
+.seg {
+  display: flex;
+  background: #333b4a;
+  border-radius: 17px;
+  padding: 2px;
+}
+
+.seg button {
+  border-radius: 15px;
+  padding: 0 12px;
+  min-height: 30px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #b9c4d4;
+}
+
+.seg button[aria-pressed='true'] {
+  background: #2b9bff;
+  color: white;
+  box-shadow: 0 2px 8px rgba(43, 155, 255, 0.4);
+}
+
+.board-top {
+  flex: 0 0 44px;
+  display: flex;
+  align-items: center;
+  background: white;
+  border-bottom: 1px solid rgba(46, 124, 246, 0.1);
+}
+
+.bt-back {
+  width: 54px;
+  height: 100%;
+  padding-left: 16px;
+  font-size: 24px;
+  line-height: 1;
+}
+
+.board-top h1 {
+  font-size: 15px;
+  color: #16203a;
+}
+
+.board-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  background: #f4f6fb;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-page *,
+  .board-page *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,0 +1,228 @@
+.daka-chat-route { background: #f5f7fb; }
+.daka-chat-route #__vconsole { display: none; }
+.daka-page {
+  --daka-ink: var(--assistant-title);
+  --daka-muted: var(--assistant-muted);
+  --daka-blue: var(--assistant-blue);
+  --daka-line: #e2e9f2;
+  color: var(--daka-ink);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  width: 100%;
+  max-width: var(--assistant-width);
+  height: 100vh;
+  height: 100dvh;
+  margin: 0 auto;
+  font-size: 14px;
+  background: #f5f7fb var(--assistant-background) center / cover no-repeat;
+}
+.daka-layout { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.daka-content-area { position: relative; isolation: isolate; display: flex; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.daka-embedded { max-width: none; }
+.daka-topbar {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  flex: 0 0 auto;
+  min-height: 52px;
+  padding: env(safe-area-inset-top, 0) 10px 0;
+  text-align: center;
+  font-size: 17px;
+  background: #f5f8fbe6;
+  border-bottom: 1px solid var(--daka-line);
+}
+.daka-icon-button {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 8px;
+}
+.daka-icon-button:focus-visible, .daka-project-list a:focus-visible, .daka-composer textarea:focus-visible {
+  outline: 2px solid var(--daka-blue, #1e67ce);
+  outline-offset: -2px;
+}
+.daka-context { flex: 0 0 auto; padding: 14px 16px 0; }
+.daka-project {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 0 13px;
+  border: 1px solid #fff;
+  border-radius: 18px;
+  background: #fff;
+}
+.daka-project strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.daka-project span { display: flex; align-items: center; flex: 0 0 auto; gap: 3px; color: var(--daka-blue); font-size: 12px; font-weight: 700; }
+.daka-project svg { width: 14px; height: 14px; }
+.daka-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.daka-welcome {
+  width: min(100%, var(--assistant-width));
+  margin: 0 auto;
+  padding: clamp(22px, 5vh, 39px) 14px 24px;
+}
+.daka-welcome .assistant-greeting {
+  margin-bottom: 18px;
+  text-align: center;
+  font-size: clamp(17px, 5.3vw, 22px);
+}
+.daka-welcome .assistant-greeting-hi { font-size: 1.16em; }
+.daka-cards { display: flex; flex-direction: column; align-items: flex-start; }
+.daka-prompt + .daka-prompt { margin-top: 10px; }
+.daka-prompt {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  min-width: min(100%, 214px);
+  max-width: 100%;
+  min-height: 52px;
+  padding: 8px 16px 8px 8px;
+  border: 1px solid transparent;
+  border-radius: 28px;
+  background: var(--assistant-surface);
+  box-shadow: var(--assistant-card-shadow);
+  text-align: left;
+}
+.daka-prompt:hover { border-color: #c8dcf5; }
+.daka-prompt-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  height: 34px;
+  margin-right: 9px;
+  border-radius: 50%;
+  background: var(--assistant-icon-bg);
+  color: var(--daka-blue);
+}
+.daka-prompt-icon svg { width: 18px; height: 18px; }
+.daka-prompt strong { display: block; font-size: 14px; font-weight: 700; }
+.daka-prompt small { display: block; color: var(--daka-muted); font-size: 11.5px; line-height: 1.4; margin-top: 2px; }
+.daka-messages { padding: 19px 17px 12px; }
+.daka-turn { padding: 5px 0 13px; }
+.daka-turn time { display: block; margin-bottom: 12px; text-align: center; font-size: 11px; color: var(--daka-muted); }
+.daka-question, .daka-answer {
+  width: fit-content;
+  max-width: 85%;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 16px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.daka-question { margin-left: auto; color: #fff; background: var(--assistant-send); border-bottom-right-radius: 3px; }
+.daka-answer { margin-top: 11px; color: var(--daka-ink); background: var(--assistant-surface); border-bottom-left-radius: 3px; }
+.daka-answer strong { font-size: 15px; }
+.daka-answer p { margin: 5px 0 0; }
+.daka-answer dl { display: grid; gap: 4px; margin: 10px 0 0; padding-top: 9px; border-top: 1px solid var(--daka-line); font-size: 12px; }
+.daka-answer dl > div { display: grid; grid-template-columns: minmax(64px, max-content) minmax(0, 1fr); gap: 8px; }
+.daka-answer dt { color: var(--daka-muted); }
+.daka-answer dd { margin: 0; }
+.daka-waiting { color: var(--daka-muted); }
+.daka-followups { flex: 0 0 auto; padding: 4px 15px 12px; background: #f3f7fbd9; }
+.daka-followups strong { display: block; margin: 3px 0 7px; font-size: 12px; }
+.daka-followups > div { display: flex; gap: 7px; }
+.daka-followups button { flex: 1 1 0; padding: 0 5px; min-height: 35px; min-width: 0; border-radius: 20px; color: var(--daka-blue); background: var(--assistant-surface); box-shadow: var(--assistant-card-shadow); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.daka-queue {
+  flex: 0 0 auto;
+  margin: 0 14px;
+  padding: 8px 11px 4px;
+  border: 1px solid var(--daka-line);
+  border-radius: 8px;
+  background: #f6f8fb;
+}
+.daka-embedded .daka-queue { margin-bottom: 8px; }
+.daka-queue-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 0; font-size: 12px; color: var(--daka-muted); }
+.daka-queue-heading strong { color: var(--daka-ink); }
+.daka-queue-heading svg { width: 15px; height: 15px; }
+.daka-queue ol { list-style: none; padding: 0; margin: 4px 0 0; max-height: min(126px, 22vh); overflow-y: auto; overscroll-behavior: contain; }
+.daka-queue li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 9px; padding: 6px 2px; line-height: 1.45; }
+.daka-queue li > span { min-width: 2ch; color: var(--daka-muted); font-variant-numeric: tabular-nums; }
+.daka-queue li > p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.daka-bottom { flex: 0 0 auto; background: #f5f8fbeb; padding: 10px 14px calc(7px + env(safe-area-inset-bottom, 0px)); }
+.daka-composer { display: flex; align-items: flex-end; gap: 9px; }
+.daka-composer textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 46px;
+  overflow-y: auto;
+  padding: 0 13px;
+  border: 1px solid var(--daka-line);
+  border-radius: 20px;
+  resize: none;
+  font: inherit;
+  font-size: 16px;
+  line-height: 44px;
+  color: var(--daka-ink);
+  background: #fff;
+}
+.daka-composer textarea::placeholder { color: #596f89; }
+.daka-composer button { flex: 0 0 44px; height: 44px; display: grid; place-items: center; color: #fff; background: var(--daka-blue); border-radius: 50%; }
+.daka-composer button:disabled { opacity: .55; cursor: default; }
+.daka-bottom > small { display: block; text-align: center; font-size: 11px; color: var(--daka-muted); margin-top: 6px; }
+.daka-status { display: grid; justify-items: center; text-align: center; padding: 40px 20px; color: var(--daka-muted); }
+.daka-status button { color: var(--daka-blue); min-height: 36px; padding: 0 16px; background: white; border-radius: 18px; }
+.daka-send-error, .daka-switch-error { margin: 0; color: #a3292e; font-size: 12px; padding: 6px 15px; background: #fff4f3; }
+.daka-sheet-overlay {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: #142d4c62;
+}
+.daka-sheet {
+  --daka-blue: var(--assistant-blue);
+  --daka-line: #e2e9f2;
+  width: min(100%, var(--assistant-width));
+  max-width: 100%;
+  max-height: min(66vh, 440px);
+  overflow-y: auto;
+  margin: 0 auto;
+  padding: 8px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  border: 0;
+  border-radius: 17px 17px 0 0;
+  background: #fff;
+  color: var(--assistant-title);
+  font-size: 14px;
+}
+.daka-sheet-contained .daka-sheet { max-height: min(100%, 66vh, 440px); padding-bottom: 12px; overscroll-behavior: contain; }
+.daka-sheet:focus { outline: none; }
+.daka-sheet header { display: flex; justify-content: space-between; align-items: center; min-height: 48px; }
+.daka-sheet h2 { font-size: 17px; margin: 0; }
+.daka-sheet header button { color: var(--daka-blue); min-width: 44px; min-height: 44px; }
+.daka-project-list > :is(button, a) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  min-height: 49px;
+  text-align: left;
+  text-decoration: none;
+  color: inherit;
+  border-top: 1px solid var(--daka-line);
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.daka-project-list > [aria-current='true'] { color: #1d599f; font-weight: 700; }
+.daka-project-list small { flex-shrink: 0; }
+.daka-sheet button:disabled { cursor: default; opacity: .65; }
+@media (max-height: 600px) {
+  .daka-welcome { padding-top: 13px; }
+  .daka-welcome .assistant-greeting { margin-bottom: 15px; }
+  .daka-prompt { min-height: 51px; padding-block: 6px; }
+  .daka-prompt-icon { flex-basis: 34px; height: 34px; }
+}
+@media (max-width: 350px) {
+  .daka-followups button { font-size: 11px; }
+}

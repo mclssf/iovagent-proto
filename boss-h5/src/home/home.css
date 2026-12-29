@@ -1,0 +1,67 @@
+/* 750px 设计稿按 20px = 1rem 换算，宽屏保持手机内容列宽。 */
+:root {
+  font: clamp(9px, 2.66667vw, 12px) -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: #111;
+  background: #f5f7fb;
+  --assistant-background: url("./images/background.webp");
+  --assistant-width: 37.5rem;
+  --assistant-title: #111827;
+  --assistant-muted: #5a6b80;
+  --assistant-blue: #1668f0;
+  --assistant-send: #266ee9;
+  --assistant-surface: #fff;
+  --assistant-icon-bg: #edeff3;
+  --assistant-card-shadow: 0 3px 12px rgba(110, 145, 195, 0.1);
+  -webkit-text-size-adjust: 100%;
+  scrollbar-width: none;
+}
+::-webkit-scrollbar { display: none; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+.home-page::before {
+  content: "";
+  position: fixed;
+  inset: -4.8rem 0 -8.7rem;
+  background: var(--assistant-background) center / cover no-repeat;
+  z-index: -1;
+}
+.home-page {
+  max-width: var(--assistant-width);
+  margin: 0 auto;
+  padding: 4px 14px 2rem;
+}
+button {
+  padding: 0;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: none;
+  -webkit-tap-highlight-color: transparent;
+}
+button:active { opacity: .72; }
+button:focus-visible { outline: 2px solid #247aff; outline-offset: 3px; }
+.assistant-greeting {
+  margin: 0;
+  color: var(--assistant-title);
+  font-size: 25px;
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: -0.4px;
+}
+.assistant-greeting-hi {
+  font-style: italic;
+  font-weight: 900;
+  color: var(--assistant-blue);
+}
+@supports ((background-clip: text) or (-webkit-background-clip: text)) {
+  .assistant-greeting-hi {
+    background: linear-gradient(135deg, #36a9ff, var(--assistant-blue));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+.conversation { padding: 1rem 0; font-size: 1.4rem; line-height: 1.6; overflow-wrap: anywhere; }
+.conversation p { width: fit-content; max-width: 85%; padding: 1rem 1.4rem; border-radius: 1.6rem 1.6rem 1.6rem .3rem; background: white; }
+.conversation .question { margin-left: auto; border-radius: 1.6rem 1.6rem .3rem 1.6rem; background: var(--assistant-send); color: white; }

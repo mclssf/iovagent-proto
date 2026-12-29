@@ -1,0 +1,25 @@
+{
+  "top": {
+    "icon": "assistant",
+    "name": "车队版专家",
+    "description": "企业名称"
+  },
+  "middle": {
+    "list": [
+      {
+        "icon": "./board.svg",
+        "title": "车队经营看板",
+        "count": 5,
+        "unreadCount": 3,
+        "code": "998",
+        "args": { "pageUrl": "https://test-zc.95155.com/ai-boss/#/board" }
+      }
+    ]
+  },
+  "bottom": {
+    "title": "余额",
+    "number": "¥0.00",
+    "unreadCount": 2,
+    "buttonText": "充值"
+  }
+}
