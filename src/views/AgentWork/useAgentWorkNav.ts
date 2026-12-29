@@ -45,7 +45,8 @@ export function useAgentWorkNav() {
 
   function openOrderDetail(order: Order) {
     store.setSelectedOrder(order);
-    return goPage('detail', {orderId:order.id,projectId:store.currentProjectId});
+    const from = store.currentProject.solidWaste && route.name === agentWorkRouteName.risk ? {from:'risk'} : {};
+    return goPage('detail', { orderId:order.id, projectId:store.currentProjectId, ...from });
   }
 
   function createDownload(scope: string) {

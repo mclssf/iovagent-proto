@@ -10,6 +10,7 @@ import { useVehicleQueryArchive } from '@/pinia/vehicleQueryArchive';
 import { workspaceUser } from './projectWorkspace';
 import './history.css';
 import { usePhase1 } from '@/pinia/phase1';
+import { useWaste } from '@/pinia/solidWaste';
 
 import MenuComp from './component/menu.comp.vue';
 import { useProjectSkills } from './projectSkillCatalog';
@@ -78,13 +79,24 @@ onBeforeUnmount(() => {
 });
 watch(()=>[...tasks.tasks.map(t=>({id:t.id,projectId:t.projectId,runId:t.runs[0]?.id,status:t.runs[0]?.status})),...historyQuality.tasks.map(t=>({id:t.id,projectId:t.projectId,runId:t.runs[0]?.id,status:t.runs[0]?.status}))],items=>taskNotices.observe(items),{deep:true,immediate:true});
 const monitoring = usePhase1();
+const waste = useWaste();
+watch(() => work.currentProject, project => {
+  if (project.solidWaste && waste.project !== project.id) work.enterWasteProject();
+}, { immediate: true });
+watch(() => waste.orders, orders => {
+  const project = work.projects.find(p => p.solidWaste && p.id === waste.project);
+  if (project) {
+    project.total = orders.length;
+    project.risk = orders.filter(o => o.risk !== '无风险').length;
+  }
+}, { immediate: true });
 watch(() => [monitoring.orders.map(order=>`${order.id}:${order.network?.status}`).join('|'), monitoring.anomalies.filter(item => item.status === 'active').length], () => {
   const project = work.projects.find(item => item.id === 'MONITOR-EAST');
   if (project) { project.total = monitoring.orders.filter(item => item.projectId === project.id).length; project.risk = new Set([...monitoring.orders.filter(order=>order.projectId===project.id&&order.network?.status==='unregistered').map(order=>order.id),...monitoring.anomalies.filter(item => item.status === 'active' && monitoring.orders.some(order => order.id === item.orderId && order.projectId === project.id)).map(item => item.orderId)]).size; }
 }, { immediate: true });
 watch(() => work.projects, (projects) => tasks.syncProjects(projects, work.ordersSeed), { immediate: true, deep: true });
 let taskClock: ReturnType<typeof setInterval> | undefined;
-onMounted(() => { taskClock = setInterval(() => { tasks.tick(); historyQuality.tick(); monitoring.now = Date.now(); monitoring.tick(); }, 1000); });
+onMounted(() => { taskClock = setInterval(() => { tasks.tick(); historyQuality.tick(); monitoring.now = Date.now(); monitoring.tick(); waste.tick(); }, 1000); });
 onBeforeUnmount(() => { if (taskClock) clearInterval(taskClock); });
 </script>
 
@@ -95,7 +107,7 @@ onBeforeUnmount(() => { if (taskClock) clearInterval(taskClock); });
       @keydown.esc="dismissDrawer" @navigate="navOpen = false" />
 
     <main class="h-full min-w-0 overflow-hidden" :inert="navOpen" :class="[isFullBleedRoute ? 'bg-[#fcfcfc] p-0' : 'bg-[#f7f7f5] p-3',{'studio-wide-content':studioNavHidden}]">
-      <RouterView :key="route.name === 'agent-work-agent' ? work.composerSession : undefined" />
+      <RouterView :key="route.name === 'agent-work-agent' ? work.composerSession : route.name === 'agent-work-detail' ? route.fullPath : undefined" />
     </main>
   </div>
 </template>

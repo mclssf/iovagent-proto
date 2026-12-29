@@ -6,6 +6,7 @@ import { strokeIconPaths } from './strokeIconPaths';
 import { vehiclePredictionSkill } from './vehiclePredictionSkill';
 import { phaseSkills } from '@/views/Phase1/catalog';
 import { monitorDefinitions } from './dailyTasks';
+import { wasteSkills } from './waste/workflows';
 
 type SkillType = 'analysis' | 'capacity' | 'data' | 'logistics' | 'operations';
 export type SkillTab = 'all' | SkillType;
@@ -274,9 +275,15 @@ export const defaultSkills: ProjectSkill[] = [
   },
 ];
 
-export function useProjectSkills(){
+export function useProjectSkills(includeWaste: () => boolean = () => false){
   const agentOpsStore=useAgentOpsStore();
   return computed<ProjectSkill[]>(() => [
+  ...(includeWaste() ? wasteSkills.flatMap((s): ProjectSkill[] => {
+    const record = agentOpsStore.skills.find(item => item.id === s.id && item.enabled);
+    if (!record) return [];
+    const type = (Object.keys(skillTypeLabels) as SkillType[]).find(k => skillTypeLabels[k] === record.category);
+    return [{ id: record.id, name: record.name, description: record.description, type: type || 'operations', usage: '免费', icon: s.icon }];
+  }) : []),
   ...agentOpsStore.visibleDataEmployeeSkills
     .filter((skill) => skill.sourceType === 'wechat' && skill.wechatSource)
     .map((skill): ProjectSkill => ({

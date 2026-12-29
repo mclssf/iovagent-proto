@@ -1,6 +1,7 @@
 import type { AgentConversation, ChatMessage, Project } from './interface';
 
 export interface ProjectWorkspace {
+  wasteSeeded?: boolean;
   defaultId: string;
   selected: string;
   lastChat: Record<string,string>;

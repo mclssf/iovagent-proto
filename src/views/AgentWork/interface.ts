@@ -7,6 +7,7 @@ export interface OrderRoutePlan { id: string; strategy: RouteStrategy; plannedAt
 export interface P1AssessmentConfig {enabled:boolean;radiusMeters:number;filterRule:string}
 export interface P1PoiEvidence {source:'mock';pois:{name:string;category:string;distanceMeters:number;inside:boolean}[];normalActivityConfirmed?:boolean;durationMatches?:boolean;dangerousLocation?:boolean;signalRecovered?:boolean;trackContinuous?:boolean}
 export interface P1Config {
+ waste?: import('./waste/risk').WasteRules;
  pausedSkillIds?: P1SkillId[];
  assessments:{parking:P1AssessmentConfig;offline:P1AssessmentConfig};
  resumeSettings?:{statusUpdates?:Exclude<P1State,'pending'>[];lateDeparture?:boolean;lateArrival?:boolean};
@@ -53,6 +54,7 @@ export interface P1Anomaly {
 export interface P1Log {id:string;projectId:string;orderId:string;taskId:P1SkillId;at:number;kind:'开始'|'基础事件'|'结果'|'提醒'|'恢复'|'结束'|'配置'|'失败';text:string}
 
 export interface Project {
+  solidWaste?: boolean;
   id: string;
   name: string;
   status: string;
@@ -272,6 +274,8 @@ export interface TimelineEvent {
 }
 
 export interface ChatMessage {
+  wasteQuery?: import('./waste/answers').WasteQuery;
+  wasteActions?: { site?: string; order?: string };
   orderQueryId?: string;
   orderAction?: { id: string; projectId: string; orderId: string; plate: string; before: P1State; target: P1State; at: number; fingerprint: string; expiresAt: number; status: 'pending' | 'done' | 'canceled' | 'failed' };
   verificationRows?: { row: string; sourceIndex?: number; order: string; plate: string; color: string; start: string; end: string; startPosition: string; endPosition: string; conclusion: string; hint: string }[];

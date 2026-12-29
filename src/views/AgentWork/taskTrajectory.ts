@@ -5,7 +5,7 @@ import type {HistoryVehicle} from './historyTypes';
 import {hasHistoryTaskIntent} from './ordinaryTaskSkills';
 export function isHistoricalAnalysisTask(task:Pick<DailyTask,'name'|'prompt'|'historyTaskId'|'agentDecision'|'attachments'>,run?:TaskRun){return !!task.historyTaskId||!!task.agentDecision?.historicalIndexes.length||!!run?.skills?.some(s=>s.id==='history-business-quality')||/历史(?:业务)?质量分析/.test(task.name+' '+task.prompt)||!!task.attachments?.some(file=>/历史(?:业务)?质量分析/.test(file.name));}
 export function isTrajectoryTask(task: DailyTask) {
-  if (task.scenario === 'waybill-evidence' || task.trigger === 'email') return false;
+  if (task.wasteReport || task.scenario === 'waybill-evidence' || task.trigger === 'email') return false;
   if (task.historyTaskId || task.runs?.some(run => run.trajectoryVehicles)) return true;
   if (/历史(?:业务)?质量分析/.test(task.name + ' ' + task.prompt) ||
       task.attachments?.some(file => /历史(?:业务)?质量分析/.test(file.name))) return true;

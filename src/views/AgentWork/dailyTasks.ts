@@ -68,6 +68,7 @@ export interface WaybillEvent {
 }
 
 export interface DailyTaskDraft {
+  wasteReport?: import('./waste/answers').WasteReport;
   name: string;
   trigger: 'once';
   prompt: string;

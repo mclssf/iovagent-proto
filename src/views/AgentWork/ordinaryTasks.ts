@@ -134,6 +134,16 @@ export function updateOrdinaryProgress(task: DailyTask, run: TaskRun, processed:
 
 export function makeOrdinaryRun(task: DailyTask): TaskRun {
   const now = Date.now();
+  if (task.wasteReport) return {
+    id: `run-${crypto.randomUUID()}`, toolJobId: `JOB-${crypto.randomUUID()}`, startedAt: now, nextStepAt: now,
+    source: 'workbench', prompt: task.prompt, activeStep: 0, status: 'ready', result: '',
+    executionMode: 'skill', skills: [{ id: task.wasteReport.skillId, name: task.wasteReport.skillName, version: '1.0', description: task.wasteReport.name, status: 'loading' }],
+    steps: [
+      { title: '核对业务范围', text: '按提交时的项目与筛选条件锁定本次报表明细。' },
+      { title: '生成工作簿', text: '写入工作表：' + Object.keys(task.wasteReport.sheets).join('、') },
+      { title: '打包归档', text: '检查 Excel 内容，并将 ZIP 归入下载列表。' },
+    ],
+  };
   const files = task.attachments ?? [];
   const rows = taskRecords(task).length;
   const tool = resolveAsyncTool(task.prompt, now);
@@ -185,6 +195,21 @@ export function createTaskResultPackage(name: string, files: TaskResultFile[]): 
 }
 
 export function ordinaryTaskResult(task: DailyTask, run: TaskRun, stopped = false): { text: string; files: TaskResultFile[] } {
+  if (task.wasteReport) {
+    if (stopped) return { text: '已停止生成工作簿。', files: [] };
+    const { name, sheets } = task.wasteReport;
+    const workbook = utils.book_new();
+    for (const [title, rows] of Object.entries(sheets)) {
+      const sheet = rows.length ? utils.json_to_sheet(rows) : utils.aoa_to_sheet([['暂无记录']]);
+      sheet['!cols'] = Object.keys(rows[0] || {}).map(() => ({ wch: 22 }));
+      utils.book_append_sheet(workbook, sheet, title);
+    }
+    const bytes = write(workbook, { type: 'array', bookType: 'xlsx', compression: true }) as ArrayBuffer;
+    const file: TaskResultFile = { name: name + '.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      content: base64(new Uint8Array(bytes)), encoding: 'base64', size: bytes.byteLength };
+    return { text: name + '已生成。包含' + Object.entries(sheets).map(([label,rows])=>label+' '+rows.length+' 行').join('、') + '。',
+      files: [createTaskResultPackage(name + '_' + run.id.slice(-8), [file])] };
+  }
   const records = taskRecords(task);
   const processed = stopped ? run.progress?.processed ?? 0 : records.length;
   const files: TaskResultFile[] = [];

@@ -61,7 +61,7 @@ const loginForm = reactive({
 let loginAgentMessageId = 0;
 let loginAgentTimers: number[] = [];
 
-const skills = useProjectSkills();
+const skills = useProjectSkills(() => Boolean(editingProject.value?.solidWaste));
 const viewingWechatSkill = computed(() => skills.value.find((skill) => skill.id === viewingWechatSkillId.value));
 const projectNameLength = computed(() => Array.from(projectName.value).length);
 const filteredSkills = computed(() => skills.value.filter(skill =>

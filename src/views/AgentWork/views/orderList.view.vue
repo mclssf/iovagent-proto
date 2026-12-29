@@ -4,6 +4,10 @@ import { Icon } from '@packages/icon';
 import { storeToRefs } from 'pinia';
 import { computed, onMounted } from 'vue';
 import { usePhase1 } from '@/pinia/phase1';
+import { useWaste } from '@/pinia/solidWaste';
+import { caseId } from '../insight/sample';
+import { useAgentDailyTasks } from '@/pinia/agentDailyTasks';
+import { ElMessage } from 'element-plus';
 import { dateText, sessionNames } from '@/views/Phase1/catalog';
 
 import { agentWorkData } from '@/pinia/agentWork';
@@ -18,6 +22,29 @@ const props = defineProps<{
 
 const store = agentWorkData();
 const monitoring = usePhase1();
+const waste = useWaste();
+const industry = computed(() => store.currentProject.solidWaste);
+const listening = computed(() => monitoring.orders.filter(order => order.projectId === store.currentProjectId && ['active', 'subscribing'].includes(order.session)).length
+  + (industry.value ? waste.trips.filter(t => t.acceptance === '在途').length : 0));
+const columns = ['物料','出厂净重','约定接收单位','验收状态','磅差','环保回执'];
+function wasteFields(id: string) {
+  if (id === caseId) return ['粉煤灰', '—', '资源化接收点B', '已签收', '—', '—'];
+  const t = waste.byId.get(id);
+  return t ? Object.values(waste.columns(t)) : columns.map(() => '—');
+}
+function exportOrders() {
+  if (!industry.value) return createDownload('当前运单列表筛选结果');
+  const rows = waste.orderSheet(store.ordersFiltered);
+  if (!rows.length) return ElMessage.warning('当前筛选结果为空');
+  const name = '固废运单清单';
+  const taskId = useAgentDailyTasks().saveTask(store.currentProjectId, { name, trigger:'once', prompt:'按筛选结果导出 '+rows.length+' 趟固废运单。',
+    wasteReport: { name, skillId:'operations-logistics-sheet', skillName:'物流表格', sheets:{ 运单清单:rows } } });
+  goPage('dailyTasks',{taskId,scope:'project'});
+}
+function openSite(id: string) {
+  Object.assign(waste.view, { order: id, site: waste.findings.get(id)?.site, material:'',carrier:'',route:'',state:'',from:'',to:'',scroll:0 });
+  goPage('knowledgeBase');
+}
 const monitoringManaged = computed(() => !!monitoring.configs[store.currentProjectId]?.selectedSkills.length);
 const {
   currentProjectOrders: ordersSeed,
@@ -30,7 +57,7 @@ const {
   riskOrdersSource,
   riskOrdersKeyword,
 } = storeToRefs(store);
-const { openOrderDetail, createDownload } = useAgentWorkNav();
+const { openOrderDetail, createDownload, goPage } = useAgentWorkNav();
 
 const isOrders = () => props.listMode === 'orders';
 
@@ -57,13 +84,13 @@ onMounted(() => {
           <button
             type="button"
             class="flex items-center rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white"
-            @click="createDownload('当前运单列表筛选结果')"
+            @click="exportOrders"
           >
             <Icon :svg="strokeIconPaths.download" :size="18" svg-class="mr-1 inline" /> 下载当前结果
           </button>
         </div>
       </div>
-      <div v-if="isOrders() && monitoringManaged" class="grid grid-cols-4 gap-3 border-b border-[#e2e2dc] px-4 py-3"><div v-for="item in [{ label: '运单总量', value: ordersSeed.length }, { label: '监听中', value: monitoring.orders.filter(order => order.projectId === store.currentProjectId && ['active', 'subscribing'].includes(order.session)).length }, { label: '高风险', value: ordersSeed.filter(order => order.risk === '高风险').length }, { label: '已完成', value: ordersSeed.filter(order => order.status === '已完成').length }]" :key="item.label"><div class="text-xs text-slate-600">{{ item.label }}</div><div class="mt-1 text-lg font-semibold text-slate-900">{{ item.value }}</div></div></div>
+      <div v-if="isOrders() && monitoringManaged" class="grid grid-cols-4 gap-3 border-b border-[#e2e2dc] px-4 py-3"><div v-for="item in [{ label: '运单总量', value: ordersSeed.length }, { label: '监听中', value: listening }, { label: '高风险', value: ordersSeed.filter(order => order.risk === '高风险').length }, { label: '已完成', value: ordersSeed.filter(order => order.status === '已完成').length }]" :key="item.label"><div class="text-xs text-slate-600">{{ item.label }}</div><div class="mt-1 text-lg font-semibold text-slate-900">{{ item.value }}</div></div></div>
       <div v-else-if="isOrders()" class="grid grid-cols-4 gap-3 border-b border-[#e2e2dc] p-4">
         <div class="rounded-md bg-[#f7f7f5] p-3">
           <div class="text-xs text-slate-500">全部</div>
@@ -96,7 +123,7 @@ onMounted(() => {
             <Icon :svg="strokeIconPaths.shield" :size="14" />
           </div>
           <div>
-            <div class="text-sm font-semibold text-orange-900">当日异常运单分析</div>
+            <div class="text-sm font-semibold text-orange-900">{{ industry ? '异常运单分析' : '当日异常运单分析' }}</div>
             <div class="mt-1 text-sm leading-6 text-orange-800">
               {{ monitoringManaged ? `当前筛选范围内有 ${store.riskOrdersFiltered.length} 条异常运单，建议核对运输事件及未恢复异常。` : store.riskOrdersSummary + '建议优先复核非目的地物流园长停和轨迹造假高风险事件。' }}
             </div>
@@ -199,13 +226,14 @@ onMounted(() => {
         </template>
       </div>
       <div class="order-list-table min-h-0 min-w-0 flex-1 overflow-auto">
-        <table class="w-full min-w-[1000px] border-collapse text-left text-sm">
+        <table class="w-full min-w-[1000px] border-collapse text-left text-sm" :class="{ 'waste-table': industry }">
           <thead class="sticky top-0 z-10 bg-[#f7f7f5]">
             <tr class="text-xs font-semibold text-slate-500">
               <th class="px-4 py-3 align-middle">运单</th>
               <th class="px-4 py-3 align-middle">线路</th>
               <th class="px-4 py-3 align-middle">状态</th>
               <th class="px-4 py-3 align-middle">风险</th>
+              <template v-if="industry"><th v-for="name in columns" :key="name" class="px-4 py-3">{{ name }}</th></template>
               <th class="px-4 py-3 align-middle">异常说明</th>
               <th class="px-4 py-3 align-middle">开始时间</th>
               <th class="px-4 py-3 align-middle">操作</th>
@@ -214,9 +242,9 @@ onMounted(() => {
           <tbody class="divide-y divide-[#ededea] bg-white">
             <tr v-for="o in isOrders() ? store.ordersFiltered : store.riskOrdersFiltered" :key="o.id" class="hover:bg-[#f7f7f5]">
               <td class="px-4 py-4 align-middle">
-                <div class="font-semibold text-slate-900">
+                <button type="button" class="font-semibold text-slate-900 hover:text-blue-700 hover:underline" @click="openOrderDetail(o)">
                   {{ o.id }}
-                </div>
+                </button>
                 <div class="mt-0.5 text-xs leading-relaxed text-slate-400">{{ o.plate }} · {{ o.driver }}</div>
               </td>
               <td class="px-4 py-4 align-middle">
@@ -231,7 +259,9 @@ onMounted(() => {
               </td>
               <td class="px-4 py-4 align-middle">
                 <span v-if="o.riskTags?.includes('车辆未入网')" class="mr-1 inline-flex rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-800">车辆未入网</span><span v-if="o.risk!=='无风险'||!o.riskTags?.length" :class="tableRiskPillClass(o.risk)">{{ o.risk }}</span>
+                <button v-if="industry && waste.findings.get(o.id)?.site" class="mt-1 block text-xs text-blue-700" @click="openSite(o.id)">{{ waste.findings.get(o.id)?.site }}</button>
               </td>
+              <template v-if="industry"><td v-for="(field,i) in wasteFields(o.id)" :key="columns[i]" class="px-4 py-3" :class="{'text-amber-800':field.includes('超差')}">{{ field }}</td></template>
               <td class="px-4 py-4 align-middle">
                 <div class="text-sm text-slate-800">{{ o.issue }}</div>
                 <div class="mt-0.5 text-xs leading-relaxed text-slate-400">
@@ -252,7 +282,7 @@ onMounted(() => {
               </td>
             </tr>
             <tr v-if="(isOrders() ? store.ordersFiltered : store.riskOrdersFiltered).length === 0">
-              <td colspan="7" class="p-8 text-center text-slate-400">暂无符合条件的数据</td>
+              <td :colspan="industry ? 13 : 7" class="p-8 text-center text-slate-400">暂无符合条件的数据</td>
             </tr>
           </tbody>
         </table>
@@ -262,6 +292,11 @@ onMounted(() => {
 </template>
 
 <style lang="scss" scoped>
+.waste-table { white-space: nowrap; font-size: 13px; }
+.waste-table tr > :last-child { position: sticky; right: 0; background: #fff; box-shadow: -1px 0 #e5e7eb; }
+.waste-table thead tr > :last-child { background: #f7f7f5; }
+.waste-table td { padding: 11px 14px; }
+.waste-table tbody tr:hover > :last-child { background: #f7f7f5; }
 .order-list-filters > label { max-width: 100%; }
 .order-list-filters input[type='date'] { min-width: 0; }
 .order-list-table { overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }

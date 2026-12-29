@@ -1,4 +1,5 @@
 import { migrateCapacitySkillIds } from './capacitySkills';
+import { wasteSkills } from '@/views/AgentWork/waste/workflows';
 import { mailboxSkill } from './projectMailboxes';
 import { vehiclePredictionSkill } from '@/views/AgentWork/vehiclePredictionSkill';
 import { defineStore } from 'pinia';
@@ -158,10 +159,12 @@ const skillSeed: Array<{
   { id: mailboxSkill.id, name: mailboxSkill.name, category: '运营助手' },
   { id: vehiclePredictionSkill.id, name: vehiclePredictionSkill.name, category: '在途专家' },
   {id:'history-business-quality',name:'历史业务质量分析专家',category:'经营分析参谋'},
+  ...wasteSkills.map(({ id, name, category }) => ({ id, name, category })),
 ];
 
 const skillDescriptions: Record<string, string> = {
   'history-business-quality':'提取车辆及时间条件，查询历史轨迹并在当前项目在线查看分析结果。',
+  ...Object.fromEntries(wasteSkills.map(s => [s.id, s.description])),
   [vehiclePredictionSkill.id]: vehiclePredictionSkill.description,
   [mailboxSkill.id]: mailboxSkill.description,
   'route-risk-expert': '结合线路、时效和历史履约表现，识别高优先级在途风险。',
@@ -342,7 +345,7 @@ export const useAgentOpsStore = defineStore('agentOps', () => {
   const agentDefaults = ref<Record<string, AgentCapabilities>>({
     'data-employee-agent': { skillIds: ['spreadsheet-waybill'], toolIds: [] },
     'general-chat-agent': { skillIds: ['operations-logistics-sheet', 'operations-license-recognition'], toolIds: ['datetime-format'] },
-    'project-chat-agent': { skillIds: ['route-risk-expert', 'gps-trace-expert', 'delivery-sla-expert'], toolIds: [] },
+    'project-chat-agent': { skillIds: ['route-risk-expert', 'gps-trace-expert', 'delivery-sla-expert', ...wasteSkills.map(s => s.id)], toolIds: [] },
   });
   const customers = ref(createActivatedCustomers().map(customer => ({ ...customer,
     agentConfigs: agents.value.map(agent => {

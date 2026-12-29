@@ -2,6 +2,9 @@
 /// <reference types="@amap/amap-jsapi-types" />
 
 declare namespace AMap {
+  class Scale extends Control {
+    constructor(options?: { position?: 'LB' | 'LT' | 'RB' | 'RT' });
+  }
   class ToolBar extends Control {
     constructor(options?: { position?: 'LB' | 'LT' | 'RB' | 'RT' });
   }

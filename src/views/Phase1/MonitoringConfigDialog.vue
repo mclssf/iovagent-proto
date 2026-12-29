@@ -8,11 +8,15 @@ import type { P1Config, P1SkillId } from '@/views/AgentWork/interface';
 import { phaseSkills, stateNames } from './catalog';
 import { routeStrategies } from './routePlanning';
 import { defaultOfflineFilter, defaultParkingFilter } from './eventAssessment';
+import { defaultRules } from '@/views/AgentWork/waste/risk';
 
 const props = defineProps<{ projectId: string; skillId: P1SkillId; draft?: P1Config; draftOnly?: boolean }>();
 const emit = defineEmits<{ close: []; saved: [config: P1Config] }>();
 const store = usePhase1();
 const draft = ref(clone(props.draft ?? store.config(props.projectId)));
+if (props.skillId === 'p1-parking' && agentWorkData().projects.find(p => p.id === props.projectId)?.solidWaste) {
+  draft.value.waste ??= { ...defaultRules };
+}
 draft.value.deviation.routeStrategy ??= '更多人选择';
 const baseline = draft.value.version;
 const error = ref('');
@@ -21,6 +25,12 @@ const eventType = computed(() => props.skillId === 'p1-parking' ? 'parking' : 'o
 const stateOptions = ['loading', 'in_transit', 'arrived', 'completed'] as const;
 function save() {
   error.value = p1ConfigError(draft.value);
+  const rule = draft.value.waste;
+  if (rule && props.skillId === 'p1-parking') {
+    if ([rule.radius, rule.days, rule.minDays, rule.minTrips, rule.minVehicles, rule.timeout].some(n => !Number.isInteger(n) || n < 1)
+      || rule.days < rule.minDays) error.value = '请填写完整的正整数参数，回看周期不得短于停靠天数。';
+    if ([rule.duty, rule.manager].some(phone => phone && !/^1\d{10}$/.test(phone))) error.value = '请填写 11 位手机号或留空。';
+  }
   if (error.value) return;
   if (!props.draftOnly) {
     if (!store.saveConfig(props.projectId, draft.value, baseline)) { error.value = store.error; return; }
@@ -46,6 +56,20 @@ function save() {
           <ElFormItem label="周边 POI 查询范围（米）"><ElInputNumber v-model="draft.assessments[eventType].radiusMeters" :min="50" :max="5000" :step="50" controls-position="right" /></ElFormItem>
           <ElFormItem label="过滤规则"><ElInput v-model="draft.assessments[eventType].filterRule" type="textarea" :rows="4" :maxlength="2000" :placeholder="eventType === 'parking' ? defaultParkingFilter : defaultOfflineFilter" /></ElFormItem>
           <p class="dialog-note">仅在附近存在相关场所，不足以判定合理；证据不足时保留异常待复核。</p>
+        </template>
+        <template v-if="skillId === 'p1-parking' && draft.waste">
+          <h3 class="mb-3 mt-4 border-t border-slate-200 pt-4 text-sm font-semibold">倾倒窝点风险洞察</h3>
+          <div class="monitor-form-grid">
+            <ElFormItem label="点位归并距离（米）"><ElInputNumber v-model="draft.waste.radius" :min="10" :max="5000" controls-position="right" /></ElFormItem>
+            <ElFormItem label="回看周期（天）"><ElInputNumber v-model="draft.waste.days" :min="1" :max="90" controls-position="right" /></ElFormItem>
+            <ElFormItem label="最少停靠天数"><ElInputNumber v-model="draft.waste.minDays" :min="1" controls-position="right" /></ElFormItem>
+            <ElFormItem label="最少车辆数"><ElInputNumber v-model="draft.waste.minVehicles" :min="1" controls-position="right" /></ElFormItem>
+            <ElFormItem label="最少运单数"><ElInputNumber v-model="draft.waste.minTrips" :min="1" controls-position="right" /></ElFormItem>
+            <ElFormItem label="接手时限（分钟）"><ElInputNumber v-model="draft.waste.timeout" :min="1" :max="1440" controls-position="right" /></ElFormItem>
+            <ElFormItem label="当班运营手机号"><ElInput v-model.trim="draft.waste.duty" maxlength="11" clearable /></ElFormItem>
+            <ElFormItem label="升级联系人手机号"><ElInput v-model.trim="draft.waste.manager" maxlength="11" clearable /></ElFormItem>
+          </div>
+          <ElFormItem label="运营短信"><ElSwitch v-model="draft.waste.notify" aria-label="运营短信" /></ElFormItem>
         </template>
       </template>
       <div v-else-if="skillId === 'p1-deviation'" class="monitor-form-grid">

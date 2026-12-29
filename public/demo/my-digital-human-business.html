@@ -1,0 +1,1541 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>大卡数字人 · 我的数字人 · 从下单到在途监控</title>
+<style>
+:root {
+  --ink:#172b4d; --text:#273444; --muted:#566474; --line:#e2e6ea; --edge:#b9c2cd;
+  --blue:#245dba; --tint:#edf4ff; --green:#166534; --mint:#edf8f0; --orange:#92400e;
+  --accent:#196b62; --soft:#e6f4f0;
+  font:14px/1.57 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  color:var(--text); font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased;
+}
+* { box-sizing:border-box; min-width:0; }
+body,h1,h2,h3,h4,p,dl,dd,ol { margin:0 }
+body { background:#fff; }
+button,input,textarea,select { font:inherit; color:inherit; accent-color:var(--blue); caret-color:var(--blue); }
+button,select { cursor:pointer; }
+button { display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:0; background:transparent; border:0; border-radius:6px; transition:background-color .16s,color .16s,border-color .16s; }
+button:hover { background:#edf1f6; }
+button:active { background:#e1e8f2; }
+button:disabled { color:#8290a2; background:#f3f5f7; border-color:var(--line); cursor:default; }
+button:focus-visible,select:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+input:not([type=range]),select,textarea { height:36px; border:1px solid var(--edge); border-radius:6px; background-color:white; padding:0 10px; width:100%; }
+input::placeholder,textarea::placeholder { color:#667383; }
+textarea { resize:none; padding:10px; height:92px; display:block; }
+svg { width:16px; height:16px; flex:none; display:block; }
+h1,h2,h3,h4,strong,b { font-weight:600; color:var(--ink); }
+h1,h3 { font-size:16px; line-height:24px; }
+h2,h4 { font-size:14px; line-height:20px; }
+small,.muted,.status { font-size:12px; line-height:18px; color:var(--muted); }
+[hidden] { display:none!important; }
+::selection { background:#d7e8ff; color:var(--ink); }
+* { scrollbar-width:thin; scrollbar-color:#c6ced8 transparent; }
+.row,.between,.brand,.controls,.panel-head,.project,.tag,.caption,.timebar,.device-head,.chat-author,.choice { display:flex; align-items:center; gap:8px; }
+.between { justify-content:space-between; }
+.spacer { flex:1; }
+.btn,.icon-btn { min-height:36px; padding:0 12px; white-space:nowrap; border:1px solid var(--edge); background:white; }
+.btn:hover { border-color:#8598ac; background:#f5f8fc; }
+.btn.primary { color:white; background:var(--blue); border-color:var(--blue); }
+.btn.primary:hover { background:#1a4f9e; }
+.btn.primary:active { background:#143f80; }
+.btn.primary:disabled { background:#d7e0ed; border-color:#d7e0ed; color:#506380; }
+.icon-btn { width:36px; padding:0; flex:none; background:transparent; border:0; }
+.text-btn { color:var(--blue); padding:4px 8px; min-height:32px; font-size:13px; }
+.icon-box { display:grid; place-items:center; flex:none; width:36px; height:36px; border-radius:8px; color:var(--blue); background:var(--tint); }
+.icon-box svg { width:20px; height:20px; }
+.icon-box.arrival { background:#e4f5ef; color:#14695c; }
+.icon-box.risk { background:#fff2de; color:#99530b; }
+.icon-box.shipment { background:#e7efff; color:#245dba; }
+.tag { display:inline-flex; gap:5px; padding:2px 7px; border-radius:4px; font-size:12px; line-height:18px; white-space:nowrap; background:var(--tint); color:var(--blue); }
+.tag.good { background:var(--mint); color:var(--green); }
+.tag.pending { color:var(--orange); background:#fff5e6; }
+.dot { width:6px; height:6px; border-radius:50%; background:currentColor; flex:none; }
+#app { height:100vh; height:100dvh; display:flex; flex-direction:column; }
+.mast { display:flex; justify-content:space-between; align-items:center; padding:10px 24px; gap:12px; border-bottom:1px solid var(--line); }
+.brand { gap:12px; white-space:nowrap; }
+.brand-art { flex:none; background:url('data:image/webp;base64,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') center / contain no-repeat; }
+.brand .brand-art { width:40px; height:40px; }
+.brand div { font-size:16px; font-weight:600; color:var(--ink); }
+.divider { width:1px; height:18px; background:#cdd4de; margin:0 4px; }
+.brand h1 { font-size:14px; color:var(--muted); font-weight:500; }
+.controls { gap:6px; }
+.controls .btn { border-color:transparent; }
+#toggle { min-width:88px; }
+#speed { min-width:54px; height:36px; font-size:13px; }
+#steps { display:flex; align-items:center; justify-content:center; padding:12px clamp(24px,6vw,144px); border-bottom:1px solid var(--line); gap:clamp(12px,2vw,32px); }
+.step { text-align:left; gap:12px; color:var(--muted); padding:4px; flex:none; }
+.step:hover { background:var(--tint); }
+.step span { display:grid; gap:1px; }
+.step b { color:inherit; font-size:16px; line-height:24px; }
+.step i,.timeline i { flex:none; width:32px; height:32px; border:1px solid #bdc9da; border-radius:50%; display:grid; place-items:center; font-style:normal; font-weight:600; }
+.step.active,.step.active small { color:var(--blue); }
+.step.active i,.timeline .now i { border-color:var(--blue); background:var(--blue); color:white; }
+.step.done i,.timeline .done i { border-color:#c1dbff; color:var(--blue); background:var(--tint); }
+.track { height:2px; flex:1; max-width:160px; background:var(--line); }
+.track span { display:block; height:100%; background:var(--blue); }
+#panes { display:flex; flex:1; min-height:0; }
+.pane { display:flex; flex-direction:column; overflow:hidden; }
+#left { width:clamp(290px,23vw,374px); background:#f9f9f9; border-right:1px solid var(--line); }
+#center { flex:1; }
+#right { width:clamp(308px,25vw,410px); border-left:1px solid var(--line); background:#f1f4f8; }
+.panel-head { padding:0 20px; height:48px; flex:none; border-bottom:1px solid var(--line); }
+.panel-head svg { color:var(--muted); }
+.panel-head h2 { margin-right:auto; }
+.content { overflow:auto; flex:1; padding:20px; }
+.foot { border-top:1px solid var(--line); padding:12px 16px; display:flex; gap:8px; justify-content:flex-end; }
+#tabs { display:none; }
+.project { font-weight:500; }
+#device { display:flex; flex:1; min-height:0; align-items:center; justify-content:center; padding:18px; }
+.phone { container:handset / size; --bezel:8px; position:relative; width:100%; max-width:316px; height:100%; max-height:668px; display:flex; flex-direction:column; border:var(--bezel) solid #141d2c; border-radius:38px; background:white; box-shadow:0 14px 28px -14px #19191940; overflow:hidden; font-size:13px; }
+.phone::after { content:""; margin:8px auto 6px; width:34%; height:4px; background:#1c2636; border-radius:6px; flex:none; }
+.phone-top { display:grid; grid-template-columns:1fr 34% 1fr; align-items:center; padding:10px 16px 6px; font-weight:600; font-size:12px; color:#101824; }
+.phone-top i { height:18px; background:#101824; border-radius:14px; }
+.signals { display:flex; justify-content:flex-end; align-items:center; gap:6px; }
+.battery { height:10px; width:18px; border:1px solid #303a48; border-radius:3px; padding:1px; position:relative; }
+.battery:after { content:""; display:block; height:100%; background:#152331; border-radius:1px; }
+.battery:before { content:""; position:absolute; right:-3px; top:2px; width:1px; height:4px; border-radius:1px; background:#152331; }
+.device-head { font-size:14px; min-height:44px; justify-content:center; position:relative; border-bottom:1px solid var(--line); font-weight:600; color:var(--ink); }
+.device-head button { position:absolute; left:6px; }
+.back { transform:rotate(180deg); }
+.screen { flex:1; overflow:auto; padding:18px 16px; scrollbar-width:none; }
+.who { display:flex; align-items:center; gap:10px; }
+.who strong,.who small { display:block; }
+.who strong { font-size:15px; }
+.avatar { border-radius:50%; flex:none; width:38px; height:38px; background:#e0ebff; color:#244fa8; display:grid; place-items:center; font-size:15px; font-weight:600; }
+#player { background:white; border-top:1px solid var(--line); padding:12px 24px; display:flex; align-items:center; gap:24px; }
+.timebar { gap:12px; color:var(--muted); font-size:12px; }
+#seek { appearance:none; width:clamp(120px,18vw,400px); height:20px; margin:0; cursor:pointer; background:transparent; }
+#seek::-webkit-slider-runnable-track { height:4px; background:linear-gradient(to right,var(--blue) var(--played),#dce3eb var(--played)); border-radius:4px; }
+#seek::-webkit-slider-thumb { appearance:none; width:12px; height:12px; margin-top:-4px; border-radius:50%; background:var(--blue); }
+#seek::-moz-range-track { background:#dce3eb; height:4px; }
+#seek::-moz-range-progress { background:var(--blue); height:4px; }
+#seek::-moz-range-thumb { border:0; background:var(--blue); }
+#toast { position:fixed; bottom:70px; left:50%; transform:translateX(-50%); padding:9px 16px; background:#172b4d; color:white; border-radius:6px; z-index:5; }
+@media (max-height:820px) {
+  .mast { padding-block:6px; }
+  #steps { padding-block:8px; }
+  #device { padding:12px 18px; }
+  .screen { padding:12px 14px; }
+}
+@media (max-width:1240px) {
+  #right { width:290px; }
+  #steps { padding-inline:32px; gap:14px; }
+  #device { padding-inline:12px; }
+}
+@media (max-width:1050px) {
+  #steps { gap:8px; padding-inline:18px; }
+  .step { gap:8px; }
+  .step small { font-size:12px; }
+  #tabs { display:flex; gap:8px; padding:4px 12px; border-bottom:1px solid var(--line); justify-content:center; }
+  #tabs button { min-height:32px; padding:0 16px; font-size:13px; }
+  #tabs .active { color:var(--blue); background:var(--tint); font-weight:600; }
+  #right { display:none; }
+  #panes[data-show=right] #right { display:flex; flex:1; }
+  #panes[data-show=right] #center { display:none; }
+  #panes[data-show=right] #left { flex:1; }
+  #player { gap:10px; }
+  .controls .btn { padding:0 8px; }
+  .timebar { gap:8px; }
+  .brand { gap:8px; }
+  .mast { padding-inline:16px; }
+}
+@media (max-width:760px) {
+  .mast { flex-wrap:wrap; padding:6px 12px; row-gap:4px; justify-content:center; }
+  .brand .brand-art { width:32px; height:32px; }
+  .controls { flex:1 1 100%; justify-content:center; gap:3px; }
+  .controls .btn { padding:0 6px; gap:3px; font-size:13px; }
+  .controls .divider,#expand { display:none; }
+  #toggle { min-width:67px; }
+  #speed { min-width:40px; }
+  #steps { gap:4px; padding:5px 10px; justify-content:space-between; }
+  .step { gap:4px; padding-inline:2px; }
+  .step b { font-size:14px; line-height:20px; }
+  .step i { height:22px; width:22px; font-size:12px; }
+  .step i svg { width:14px; }
+  .step small { display:none; }
+  #panes .pane { display:none; }
+  #panes[data-show=left] #left,#panes[data-show=center] #center,#panes[data-show=right] #right { display:flex; width:100%; border:none; }
+  #panes[data-show=right] #left { display:none; }
+  #tabs { gap:4px; justify-content:space-evenly; }
+  #tabs button { flex:1; padding-inline:0; }
+  .panel-head { height:42px; }
+}
+@media (max-width:370px) {
+  .controls .btn:not(#toggle) svg { display:none; }
+  .step { flex-direction:column; gap:0; }
+  .step i { width:20px; height:20px; }
+  .track { margin-bottom:18px; }
+}
+@media (pointer:coarse) {
+  button,.btn,.icon-btn,#speed,#tabs button,.text-btn { min-height:44px; }
+  .icon-btn { width:44px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  *,*::before,*::after { animation:none!important; transition:none!important; }
+}
+.paused * { animation-play-state:paused!important; }
+#pointer { position:fixed; width:24px; height:26px; z-index:3; pointer-events:none; filter:drop-shadow(0 2px 3px #172b4d40); }
+#pointer svg { width:100%; height:100%; }
+#pointer::before { content:""; position:absolute; inset:-10px auto auto -10px; width:24px; height:24px; border:2px solid #498bff; border-radius:50%; transform:scale(var(--size)); opacity:var(--alpha); }
+.paused #pointer { display:none; }
+/* Keep the walkthrough clear of the controls it describes. */
+#app { --side:clamp(290px,23vw,374px); --guide-height:140px; }
+#left { width:var(--side); }
+#left .editor,#left .foot { flex:none; }
+#player { position:relative; padding:6px 16px; gap:16px; flex:none; }
+#coach {
+  position:absolute; z-index:5; left:12px; bottom:calc(100% + 12px); width:calc(var(--side) - 24px);
+  color:white; background:#172b4d; padding:10px 14px 14px; border-radius:8px;
+  box-shadow:0 4px 16px #2020201a;
+}
+#coach .row { gap:8px; }
+#coach .brand-art { width:32px; height:32px; }
+#coach h2 { color:white; font-size:15px; flex:1; line-height:22px; }
+#coach p { color:#f0f5ff; font-size:14px; line-height:22px; margin-top:6px; overflow-wrap:anywhere; }
+#coach .icon-btn { width:32px; min-height:32px; color:white; margin-right:-6px; }
+#coach .icon-btn:hover { background:#ffffff20; }
+#coach .icon-btn svg { transform:rotate(90deg); }
+#coach .remaining { position:absolute; bottom:0; left:4px; right:4px; height:3px; border-radius:3px; overflow:hidden; }
+#actionProgress { display:block; background:#85b7ff; height:100%; transform-origin:left; }
+#app:not(.guide-off) #left { padding-bottom:calc(var(--guide-height) + 24px); }
+#guideToggle { padding:0 10px; min-height:34px; font-size:13px; }
+#guideToggle[aria-expanded=true] { color:var(--blue); background:var(--tint); }
+#guideToggle:hover { background:#e0ebfa; }
+.action-nav { display:flex; align-items:center; gap:6px; flex:none; }
+.action-nav .icon-btn { width:32px; min-height:32px; }
+#current { color:var(--ink); font-weight:500; white-space:nowrap; font-size:13px; }
+#position { color:var(--muted); font-size:12px; white-space:nowrap; min-width:38px; text-align:center; }
+#player .timebar { flex:1; }
+#seek { flex:1; width:auto; }
+#coachTitle,#caption { text-wrap:pretty; }
+#app:not(.guide-off) #shortCaption { display:none; }
+#shortCaption { font-size:13px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#pointer { z-index:10; }
+@media (max-width:1240px) {
+  #app { --side:272px; }
+  #coach { padding:10px 12px 12px; }
+  #coach p { font-size:13px; line-height:20px; }
+}
+@media (min-width:761px) and (max-height:800px) {
+  #coach { padding-block:8px 12px; }
+  #coach p { font-size:13px; line-height:20px; margin-top:3px; }
+}
+@media (max-width:760px), (max-height:630px) {
+  #app:not(.guide-off) #left { padding-bottom:0; }
+  #app:not(.guide-off) #panes { margin-bottom:calc(var(--guide-height) + 14px); }
+  #coach { width:auto; bottom:calc(100% + 6px); left:8px; right:8px; padding:6px 12px 10px; }
+  #coach .row { min-height:28px; }
+  #coach .brand-art { width:26px; height:26px; }
+  #coach .icon-btn { min-height:32px; }
+  #coach p { margin-top:2px; font-size:13px; line-height:20px; }
+  #player { padding:5px 10px max(5px,env(safe-area-inset-bottom)); flex-direction:row; align-items:center; gap:8px; }
+  #shortCaption,#current,.action-nav .divider { display:none; }
+  #guideToggle { padding:0 6px; gap:4px; }
+  .action-nav { gap:1px; }
+  #player .timebar { gap:6px; font-size:11px; }
+}
+@media (max-width:420px) {
+  #guideToggle svg { display:none; }
+  #player { gap:4px; padding-inline:6px; }
+  #position { min-width:30px; }
+}
+@media (max-width:360px) {
+  #position { display:none; }
+}
+@media (max-height:530px) {
+  #coach .brand-art { display:none; }
+  #coach { display:flex; align-items:center; gap:12px; }
+  #coach .row { flex:none; }
+  #coach p { flex:1; }
+  #coach .icon-btn { display:none; }
+}
+@media (pointer:coarse) {
+  #player .icon-btn,#guideToggle,.order-toggle { min-height:44px; }
+  #player .icon-btn { width:44px; }
+  #coach .icon-btn { margin-block:-5px; }
+}
+
+/* Workspaces for the four jobs */
+.project-name { color:var(--muted); font-size:13px; border-left:1px solid var(--line); padding-left:14px; }
+#app { --side:clamp(304px,24vw,390px); }
+#center { container:desk / inline-size; }
+#right { width:clamp(295px,24vw,400px); }
+#panes, .workspace, #device, .screen { min-height:0; }
+#steps { gap:clamp(16px,3vw,52px); }
+#steps .track { max-width:200px; }
+#steps .step b { white-space:nowrap; }
+.panel-head { padding-inline:18px; }
+.panel-head .tag { margin-left:auto; }
+.pointed { outline:2px solid #437fdf; outline-offset:3px; }
+#panes button { transition:color .16s,background-color .16s; }
+#panes .btn { gap:6px; }
+#panes .foot { align-items:center; padding:12px 20px; flex:none; background:white; }
+.foot .btn { flex:none; }
+.tag.danger { color:#b42318; background:#fff0ed; }
+.sheet { max-width:930px; margin:auto; }
+.workspace { padding:22px 24px; }
+.sheet .between { gap:12px; }
+.sheet h3 { overflow-wrap:anywhere; }
+.sheet .row .icon-box { width:32px; height:32px; }
+.error { font-size:13px; color:#b42318; margin-top:8px; }
+#formError { padding:8px; background:#fff0ed; border-radius:6px; }
+.note { margin-top:18px; display:flex; gap:8px; align-items:flex-start; border-radius:6px; padding:12px 14px; background:var(--tint); color:#264e8c; font-size:13px; line-height:20px; overflow-wrap:anywhere; }
+.note svg { margin-top:2px; }
+.note.warn { background:#fff5e6; color:var(--orange); }
+.note.success { background:#edf8f0; color:var(--green); }
+.journey { margin:16px 0; display:grid; grid-template-columns:1fr minmax(82px,1.1fr) 1fr; align-items:center; gap:15px; padding:16px 20px; background:#f3f7fd; border-radius:8px; }
+.journey h3 { margin-top:4px; }
+.journey>div:last-child { text-align:right; }
+.journey .line { text-align:center; }
+.journey .line small { color:var(--blue); }
+.line>div { margin:4px auto 0; align-items:center; display:flex; color:var(--blue); gap:6px; }
+.line>div::before,.line>div::after { content:""; height:1px; flex:1; background:#aac4e8; }
+.line svg { width:22px; height:22px; }
+.section { margin:22px 0 12px; min-height:22px; }
+.grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px 20px; }
+.inputs { padding-bottom:20px; border-bottom:1px solid var(--line); }
+.grid .fact,.grid label { display:grid; gap:5px; align-content:start; }
+.grid .fact b { font-weight:500; border:1px solid var(--line); padding:7px 10px; background:#fbfcfe; border-radius:6px; }
+.grid label span,.grid small { color:var(--muted); font-size:13px; line-height:20px; }
+.grid em { color:#b42318; }
+.span2 { grid-column:1/-1; }
+.emphasis input:not([readonly]) { border-color:var(--blue); }
+.sheet input[aria-invalid=true] { border-color:#b42318; }
+.metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border-block:1px solid var(--line); padding-block:16px; margin:16px 0; }
+.metrics .fact { display:flex; flex-direction:column; padding:0 16px; border-left:1px solid var(--line); gap:4px; }
+.metrics .fact:first-child { border-left:0; padding-left:0; }
+.metrics .fact:last-child { padding-right:0; }
+.metrics b { font-size:22px; line-height:28px; }
+.metrics .fact:last-child b { color:var(--blue); }
+.switcher { display:inline-flex; background:#f0f3f6; border-radius:6px; padding:3px; gap:2px; }
+.switcher button { border:1px solid transparent; border-radius:4px; padding:4px 10px; color:var(--muted); min-height:28px; font-size:12px; }
+.switcher button[aria-pressed="true"] { background:white; border-color:#dce2ea; font-weight:600; color:var(--blue); }
+.records { border-top:1px solid var(--line); }
+.record { width:100%; text-align:left; display:grid; font-size:14px; align-items:center; padding:12px 10px; gap:10px; border-bottom:1px solid var(--line); border-radius:0; }
+.record small,.summary-list small,.triplog small { display:block; margin-top:2px; }
+.record.chosen, .record.chosen:disabled { background:#f0f6ff; color:var(--text); }
+.record:disabled { color:#596575; background:#fafbfc; }
+.record .tag { justify-self:end; }
+.order { grid-template-columns:32px minmax(165px,1.25fr) 1fr 70px; }
+.order>div:last-child { justify-self:end; }
+.checkmark,.pick span,.locked,.radio { width:17px; height:17px; border:1px solid var(--edge); color:white; background:white; display:grid; place-items:center; border-radius:4px; justify-self:center; }
+.pick { width:32px; height:32px; }
+.locked,.pick:disabled { background:#edf1f5; }
+.checkmark,.pick[aria-checked=true] span,.chosen .radio { border-color:var(--blue); background:var(--blue); }
+.radio { border-radius:50%; }
+.carload { padding:12px 0 0; }
+.pallets { display:grid; grid-template-columns:repeat(8,1fr); gap:5px; border:2px solid #a2b4cb; border-radius:6px; padding:6px; }
+.pallets i { border-radius:3px; height:28px; background:#e9eef4; }
+.pallets i.blue,.legend span:first-child:before { background:#3976cf; }
+.pallets i.teal,.legend span:nth-child(2):not(:last-child):before { background:#289883; }
+.legend { display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; margin-top:10px; color:var(--muted); font-size:12px; }
+.legend span:before { display:inline-block; content:''; width:10px; height:10px; border-radius:2px; margin-right:6px; background:#e1e9f1; }
+.data-row { font-size:13px; }
+.vehicle { grid-template-columns:22px minmax(126px,1.45fr) .72fr .85fr .83fr 60px; }
+.vehicle>span:last-child:not(.tag) { font-size:12px; text-align:right; color:var(--muted); }
+.trip { grid-template-columns:1.35fr 1fr 1fr 120px 20px; }
+.empty { text-align:center; color:var(--muted); padding:24px 12px; }
+.triplog>div { padding:0 0 18px 24px; display:flex; gap:20px; position:relative; }
+.triplog>div:last-child { padding-bottom:0; }
+.triplog>div:not(:last-child)::before { position:absolute; content:""; width:1px; left:6px; top:10px; bottom:-9px; background:#c8d5e6; }
+.triplog>div:after { position:absolute; content:""; width:8px; height:8px; border:2px solid #8fa4bf; border-radius:50%; left:0; top:5px; background:white; }
+.triplog .now:after { background:#c65d13; border-color:#ffe1c7; }
+.triplog .now span { font-weight:600; color:var(--orange); }
+.triplog .now small { font-weight:400; }
+.identity-trip { margin-top:10px; flex-wrap:wrap; }
+#followNote { height:78px; }
+.summary-list { display:grid; }
+.summary-list button { text-align:left; justify-content:flex-start; border-radius:0; padding:14px 6px; border-bottom:1px solid var(--line); }
+.summary-list button { display:grid; grid-template-columns:36px minmax(128px,.85fr) 1.7fr 20px; align-items:center; gap:14px; overflow-wrap:anywhere; }
+.summary-list button:hover { background:var(--tint); }
+.summary-list button>svg { color:var(--blue); }
+@media (max-width:1240px) {
+  #app { --side:278px; }
+  #right { width:278px; }
+  .project-name { display:none; }
+}
+@media (max-width:1050px) {
+  #steps { gap:12px; }
+  #left { width:268px; }
+  #tabs button { padding-inline:8px; }
+}
+@media (min-width:761px) and (max-height:805px) {
+  #panes .foot { padding-block:8px; }
+  .workspace { padding-block:14px; }
+  .sheet .journey { margin:10px 0; padding-block:10px; }
+  .sheet .section { margin:14px 0 8px; }
+  .record { padding-block:9px; }
+  .sheet .metrics { padding-block:10px; margin:10px 0; }
+  .pallets i { height:18px; }
+  .note { margin-top:10px; padding:8px 12px; }
+}
+@media (max-width:760px) {
+  #steps { gap:4px; }
+  .step { gap:4px; }
+  #tabs button { padding:0; }
+  .panel-head { padding-inline:14px; }
+  #panes .foot { padding:8px 12px; }
+  #device { padding:8px; }
+}
+@media (max-width:465px) {
+  #steps { padding-inline:8px; }
+  #steps .step { gap:3px; flex-direction:column; }
+  #steps .track { margin-bottom:20px; }
+  .step b { font-size:13px; }
+}
+@media (max-height:590px) {
+  .mast { padding-block:2px; }
+  #steps { padding-block:4px; }
+  .brand { display:none; }
+  #tabs { padding-block:1px; }
+  #tabs button { min-height:32px; }
+}
+@container desk (max-width:610px) {
+  .workspace { padding:16px; }
+  .record { font-size:13px; gap:6px; padding-inline:4px; }
+  .vehicle { grid-template-columns:20px 126px .7fr .86fr .84fr 54px; }
+  .journey { padding-inline:14px; gap:10px; }
+  .foot small { display:none; }
+  .section { margin:16px 0 10px; }
+}
+@container desk (max-width:476px) {
+  .workspace { padding:12px 14px; }
+  .sheet .between { gap:6px; flex-wrap:wrap; }
+  .sheet .between>small { font-size:12px; }
+  .sheet .row .icon-box { display:none; }
+  .journey { grid-template-columns:1fr 70px 1fr; gap:4px; padding:10px 8px; margin:12px 0; }
+  .journey h3 { font-size:14px; line-height:20px; }
+  .grid { gap:10px; }
+  .grid .fact b { font-size:13px; padding-inline:6px; }
+  .inputs { padding-bottom:12px; }
+  .sheet .note { margin-top:12px; padding:8px 10px; }
+  .metrics { margin:12px 0; padding:10px 0; }
+  .metrics .fact { padding-inline:8px; }
+  .metrics .fact b { font-size:18px; line-height:24px; }
+  .metrics .fact:first-child { padding-left:0; }
+  .metrics .fact:last-child { padding-right:0; }
+  .switcher button { padding:3px 7px; }
+  .record { padding-block:10px; }
+  .order { grid-template-columns:28px 1.2fr .9fr; }
+  .order>div:nth-child(2) { grid-row:span 2; }
+  .order>div:nth-child(3) { grid-column:3; }
+  .order>div:last-child { grid-column:3; justify-self:start; }
+  .order>:first-child { grid-row:span 2; }
+  .order .pick { width:28px; }
+  .pallets i { height:20px; }
+  .legend { gap:6px 10px; }
+  .vehicle { grid-template-columns:20px 1.2fr 1fr 1fr; }
+  .vehicle>:nth-child(3) { grid-area:2 / 2; }
+  .vehicle>:nth-child(3) small { display:inline; margin-left:6px; }
+  .vehicle>:last-child { grid-area:2 / 3 / auto / span 2; justify-self:end; }
+  .trip { grid-template-columns:1fr 1fr 1fr 14px; }
+  .trip>:nth-child(4) { grid-row:2; grid-column:1 / span 3; justify-self:start; }
+  .trip>svg { grid-row:1; grid-column:4; }
+  .summary-list button { grid-template-columns:28px .85fr 1.2fr 16px; gap:8px; padding:10px 0; font-size:13px; }
+  .summary-list .icon-box { width:28px; height:28px; }
+  .summary-list small { font-size:12px; }
+}
+@container desk (max-width:360px) {
+  .grid label { grid-column:span 2; }
+  .grid .fact { gap:3px; }
+  .sheet .journey h3 { font-size:13px; }
+  .grid { gap:8px; }
+  .foot .btn { padding:0 8px; }
+  .summary-list button { grid-template-columns:.85fr 1.2fr 16px; }
+  .summary-list .icon-box { display:none; }
+}
+/* The progress column follows the shipment, including handoffs between jobs. */
+.progress-side { padding:20px 18px; }
+.job-title { padding-bottom:16px; border-bottom:1px solid var(--line); }
+.job-title small,.delivery-fact small { display:block; margin-top:4px; overflow-wrap:anywhere; }
+.job-steps { display:grid; }
+.job-row { position:relative; text-align:left; display:grid; grid-template-columns:32px 1fr auto; align-items:center; gap:12px; padding:12px 8px; width:100%; }
+.job-row .node { width:32px; height:32px; display:grid; place-items:center; background:#fff; color:var(--muted); border:1px solid #d8dfe8; border-radius:50%; }
+.job-row:not(:last-child)::after { content:''; position:absolute; height:calc(100% - 32px); left:24px; top:calc(50% + 16px); background:#cdd7e4; width:1px; }
+.job-row span small { display:block; margin-top:2px; }
+.job-row.complete .node { color:var(--green); background:var(--mint); border-color:#bedfc7; }
+.job-row.active { background:var(--tint); }
+.job-row.active .node { color:white; background:var(--blue); border-color:var(--blue); }
+.job-row.active b { color:var(--blue); }
+.delivery-fact { display:flex; align-items:flex-start; gap:10px; padding:16px 4px 0; border-top:1px solid var(--line); margin-top:16px; }
+.delivery-fact svg { margin-top:3px; color:var(--blue); }
+.first-input { padding:12px 14px 8px; border:1px solid var(--edge); border-radius:8px; box-shadow:0 4px 16px #20202012; }
+.first-input textarea { height:90px; padding:0; line-height:24px; outline:none; border:0; font-size:15px; }
+.first-input:focus-within { border-color:var(--blue); outline:2px solid #245dba18; }
+.first-input .text-btn { padding:0; font-size:12px; }
+.settings label { display:grid; grid-template-columns:24px 1fr minmax(220px,51%); align-items:center; gap:8px; padding:10px 0; border-top:1px solid var(--line); }
+.settings label svg { color:var(--blue); }
+.settings select { padding-inline:10px; }
+.customer-request { padding:16px; background:#f3f7fd; border-radius:8px; margin-top:16px; }
+.customer-request p { margin-top:8px; font-size:15px; line-height:24px; }
+.pending-text { color:var(--orange); }
+.phone #depart { width:100%; }
+.phone .depart-area { padding:8px 14px 0; border-top:1px solid var(--line); }
+@media (max-width:1240px), (max-height:805px) {
+  .progress-side { padding:14px; }
+  .progress-side .section { margin:12px 0 6px; }
+  .job-row { padding:8px; gap:8px; }
+  .delivery-fact { margin-top:10px; padding-top:12px; }
+  .first-input textarea { height:76px; }
+  .settings label { padding:7px 0; }
+  .job-title { padding-bottom:10px; }
+}
+@media (max-height:745px) and (min-width:761px) {
+  .job-row { padding:6px 8px; }
+  .progress-side .section { display:none; }
+  .progress-side .job-steps { margin-top:8px; }
+  .job-title small { margin:0; }
+  .delivery-fact { margin-top:8px; padding-top:8px; }
+}
+@container desk (max-width:476px) {
+  .first-input { padding:8px 10px; }
+  .first-input .between { flex-wrap:nowrap; }
+  .first-input textarea { font-size:14px; line-height:22px; height:92px; }
+  .settings label { grid-template-columns:1fr 68%; gap:6px; padding:7px 0; }
+  .settings label svg { display:none; }
+  .settings select { font-size:13px; padding-inline:5px; }
+  .customer-request { padding:12px; }
+  .customer-request p { line-height:22px; font-size:14px; }
+}
+@container desk (max-width:360px) {
+  .first-input .between small { display:none; }
+  .first-input .between .text-btn { min-height:28px; }
+  .settings label { grid-template-columns:72px 1fr; }
+  .settings select { font-size:12px; }
+  .foot .btn { gap:3px; font-size:13px; }
+}
+.phone .screen { padding:16px 14px; overflow-wrap:anywhere; }
+.phone .mp-label,.phone .mp-order,.phone .mp-link,.phone .mp-menu-title,.phone .mp-field,.phone .mp-times,.phone .mp-message { display:flex; align-items:center; gap:8px; }
+.phone .mp-label { color:var(--ink); font-weight:600; font-size:14px; line-height:20px; }
+.phone .mp-label svg { color:var(--blue); }
+.phone .mp-menu-title,.phone .mp-field { justify-content:space-between; }
+.phone .mp-section { border-top:1px solid var(--line); padding-top:14px; }
+.phone .mp-section .mp-label { margin-bottom:8px; }
+.phone .mp-field { padding:5px 0; }
+.phone .mp-field small { flex:none; }
+.phone .mp-field span { text-align:right; }
+.phone .mp-conversation { background:#f2f5f8; padding-inline:12px; }
+.phone .mp-chat { display:grid; gap:14px; }
+.phone .mp-stamp { text-align:center; }
+.phone .mp-message { align-items:flex-start; }
+.phone .mp-message>div { max-width:82%; }
+.phone .mp-message small { display:block; margin-bottom:4px; }
+.phone .mp-message p { padding:9px 12px; border-radius:2px 8px 8px; background:white; line-height:20px; }
+.phone .mp-face,.phone .mp-symbol { display:grid; place-items:center; flex:none; width:30px; height:30px; border-radius:8px; color:var(--blue); background:#dbe9ff; font-weight:600; }
+.phone .mp-reply { flex-direction:row-reverse; }
+.phone .mp-reply small { text-align:right; }
+.phone .mp-reply p { border-radius:8px 2px 8px 8px; background:#dceaff; }
+.phone .mp-reply .mp-face { background:#ddf2ea; color:#196b62; }
+.phone .mp-receipt { border-top:1px solid #d9e1e9; padding-top:12px; text-align:center; }
+.phone .mp-receipt .mp-label { justify-content:center; color:var(--green); font-size:13px; margin-bottom:2px; }
+.phone .mp-receipt svg { color:inherit; }
+.phone .mp-summary { background:var(--tint); padding:14px 12px; margin-bottom:16px; border-radius:8px; }
+.phone .mp-summary .mp-label { color:var(--blue); }
+.phone .mp-number { display:block; margin-top:4px; font-size:16px; }
+.phone .mp-driver,.phone .mp-vehicle { display:block; margin-top:4px; }
+.phone .mp-tally { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:12px; color:var(--muted); font-size:12px; }
+.phone .mp-tally small,.phone .mp-times small,.phone .mp-order small,.phone .mp-stop small,.phone .mp-link small { display:block; }
+.phone .mp-tally b,.phone .mp-times b { font-size:20px; line-height:26px; }
+.phone .mp-route { margin:16px 0; }
+.phone .mp-stop { position:relative; padding:0 0 15px 18px; }
+.phone .mp-stop:last-child { padding-bottom:0; }
+.phone .mp-stop:not(:last-child)::after { content:""; position:absolute; left:4px; top:18px; bottom:-2px; border-left:1px dashed #acbdd3; }
+.phone .mp-stop::before { content:""; position:absolute; width:9px; height:9px; left:0; top:6px; border:2px solid var(--blue); background:white; border-radius:50%; box-sizing:border-box; }
+.phone .mp-end::before { border-color:#196b62; background:#196b62; }
+.phone .mp-block::before { border-color:#b42318; background:#b42318; }
+.phone .mp-block b { color:#b42318; }
+.phone .mp-order { padding-block:8px; }
+.phone .mp-order .mp-symbol { background:var(--tint); width:24px; height:24px; }
+.phone .mp-order .tag { margin-left:auto; }
+.phone .mp-tip { display:block; margin-top:10px; }
+.phone .mp-warning { background:#fff0ed; }
+.phone .mp-warning .mp-label,.phone .mp-warning .mp-label svg,.phone .mp-times div:last-child b { color:#b42318; }
+.phone .mp-times { margin-top:12px; display:grid; grid-template-columns:1fr auto 1fr; }
+.phone .mp-times b { display:block; }
+.phone .mp-times div:last-child { text-align:right; }
+.phone .mp-times svg { color:#97594f; }
+.phone .mp-note { line-height:20px; white-space:pre-wrap; }
+.phone .mp-menu-title { padding:4px 0 12px; }
+.phone .mp-link { width:100%; padding:18px 2px; justify-content:flex-start; border-top:1px solid var(--line); border-radius:0; text-align:left; gap:10px; }
+.phone .mp-link:hover { background:var(--tint); }
+.phone .mp-link .mp-symbol { width:34px; height:34px; background:var(--tint); }
+.phone .mp-link .mp-symbol svg { width:18px; height:18px; }
+.phone .mp-link strong { display:block; font-size:14px; margin-bottom:4px; }
+.phone .mp-link>svg { margin-left:auto; color:var(--muted); width:14px; }
+@container handset (max-height:530px) {
+  .phone .screen { padding:10px 12px; }
+  .phone .mp-summary { padding:10px; margin-bottom:10px; }
+  .phone .mp-chat,.phone .mp-message { gap:8px; }
+  .phone .mp-message p { padding:6px 9px; }
+  .phone .mp-face { width:26px; height:26px; }
+  .phone .mp-message>div { max-width:86%; }
+  .phone .mp-message small { margin-bottom:2px; }
+  .phone .mp-tally,.phone .mp-times { margin-top:8px; }
+  .phone .mp-route { margin-block:10px; }
+  .phone .mp-stop:not(:last-child) { padding-bottom:8px; }
+  .phone .mp-section,.phone .mp-receipt { padding-top:8px; }
+  .phone .mp-section .mp-label { margin-bottom:4px; }
+  .phone .mp-order,.phone .mp-field { padding-block:3px; }
+  .phone .mp-tip { margin-top:4px; }
+  .phone .mp-link { padding-block:10px; }
+}
+@container handset (max-height:520px) {
+  #app[data-action-key="2-done"] .screen { padding-block:8px; }
+  #app[data-action-key="2-done"] .mp-tally { display:none; }
+  #app[data-action-key="2-done"] .mp-field { padding:2px 0; }
+  #app[data-action-key="2-done"] .mp-route { margin:6px 0 8px; }
+  #app[data-action-key="2-done"] .mp-summary { padding:8px 10px; margin-bottom:8px; }
+  #app[data-action-key="2-done"] .mp-summary .mp-label { display:none; }
+  #app[data-action-key="2-done"] .mp-number { margin-top:0; }
+}
+@container handset (max-height:420px) {
+  #app[data-action-key="2-done"] .mp-label,
+  #app[data-action-key="2-done"] .mp-stop small,
+  #app[data-action-key="2-done"] .mp-field:first-of-type { display:none; }
+  #app[data-action-key="2-done"] .mp-section { padding-top:6px; }
+}
+@media(max-width:760px) {
+  #app[data-action-key="3-all"] .journey, #app[data-action-key="0-system"] .journey { display:none; }
+  #app[data-action-key="3-all"] .summary-list button { padding:8px 0; }
+  #app[data-action-key="3-all"] .summary-list button span:nth-child(2) small {display:none;}
+}
+@media(max-width:760px) and (max-height:730px) {
+  #app[data-action-key="2-done"] #device { padding:0; }
+  #app[data-action-key="2-done"] .phone { border:0; border-radius:0; box-shadow:none; max-width:none; }
+  #app[data-action-key="2-done"] .phone-top, #app[data-action-key="2-done"] .device-head, #app[data-action-key="2-done"] .phone::after { display:none; }
+  #app[data-action-key="2-done"] .phone .screen { padding:6px 12px; }
+  #app[data-action-key="2-done"] .phone .mp-route { display:none; }
+  #app[data-action-key="2-done"] .phone .mp-section { border:0; padding:0; }
+  #app[data-action-key="2-done"] .phone .depart-area { padding:5px 12px; }
+  #app[data-action-key="3-all"] #center .panel-head,
+  #app[data-action-key="3-all"] .sheet>.between { display:none; }
+  #app[data-action-key="3-all"] .workspace { padding-block:4px; }
+  #app[data-action-key="3-all"] .sheet .note { margin-top:6px; }
+  #app[data-action-key="3-all"] .summary-list button { padding:8px 0; }
+  #app[data-action-key="3-all"] .summary-list button span small { display:none; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="mast">
+    <div class="brand"><span class="brand-art" aria-hidden="true"></span><div>大卡数字人</div><span class="divider"></span><h1>我的数字人</h1><span class="project-name">华东家电配送</span></div>
+    <div class="controls" aria-label="播放控制">
+      <button id="replay" class="btn" title="从头重播" data-action="replay"></button>
+      <span class="divider"></span>
+      <button id="prev" class="btn" title="上一步（左方向键）" data-action="prev"></button>
+      <button id="toggle" class="btn primary" title="播放或暂停（空格键）" data-action="toggle"></button>
+      <button id="next" class="btn" title="下一步（右方向键）" data-action="next"></button>
+      <button id="speed" data-action="speed" title="切换播放速度" aria-label="播放速度">1×</button>
+      <button id="expand" class="icon-btn" data-action="expand" title="全屏" aria-label="全屏"></button>
+    </div>
+  </header>
+  <nav id="steps" aria-label="运输业务流程"></nav>
+  <nav id="tabs" aria-label="切换工作区"></nav>
+  <main id="panes" data-show="center">
+    <aside id="left" class="pane" aria-label="操作区"></aside>
+    <section id="center" class="pane" aria-label="工作区"></section>
+    <aside id="right" class="pane" aria-label="岗位手机端"></aside>
+  </main>
+  <footer id="player">
+    <aside id="coach" aria-label="操作讲解">
+      <div class="row">
+        <span class="brand-art" aria-hidden="true"></span>
+        <h2 id="coachTitle"></h2>
+        <button class="icon-btn" data-action="explain" title="收起讲解" aria-label="收起讲解" id="hideCoach"></button>
+      </div>
+      <p id="caption" aria-live="polite" aria-atomic="true"></p>
+      <div class="remaining" aria-hidden="true"><span id="actionProgress"></span></div>
+    </aside>
+    <button id="guideToggle" data-action="explain" aria-controls="coach" aria-expanded="true" title="显示或收起操作讲解"></button>
+    <div class="action-nav">
+      <span id="current"></span>
+      <button class="icon-btn" id="previousAction" data-action="previousAction" aria-label="上一个操作" title="上一个操作"></button>
+      <span id="position"></span>
+      <button class="icon-btn" id="nextAction" data-action="nextAction" aria-label="下一个操作" title="下一个操作"></button>
+    </div>
+    <span id="shortCaption"></span>
+    <div class="timebar"><span id="elapsed"></span><input id="seek" type="range" min="0" step=".1" value="0" aria-label="播放进度"><span id="totalTime"></span></div>
+  </footer>
+</div>
+<div id="pointer" hidden aria-hidden="true"><svg viewBox="0 0 24 26"><path d="M2 2 L21 14 L13 15 L17 23 L13 25 L9 17 L3 23 Z" stroke="white" stroke-linejoin="round" stroke-width="1.8" fill="#172b4d"/></svg></div>
+<div id="toast" hidden role="status"></div>
+<script>
+'use strict';
+// Inlined from the workspace so the file also works via file://.
+const paths = {
+  "alarmClock": "M12 6a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM12 10v4l3 2M5 3 2 6M19 3l3 3M10 2h4",
+  "check": "M20 6 9 17l-5-5",
+  "chevron": "M9 18l6-6-6-6",
+  "list": "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
+  "edit": "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z",
+  "eye": "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Zm10-3a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z",
+  "fileText": "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 12h8M8 16h6",
+  "folder": "M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z",
+  "plus": "M12 5v14M5 12h14",
+  "pause": "M10 4H6v16h4zM18 4h-4v16h4z",
+  "play": "m6 3 14 9-14 9V3Z",
+  "refresh": "M21 12a9 9 0 0 1-15 6.7M3 12a9 9 0 0 1 15-6.7M18 3v5h-5M6 21v-5h5",
+  "search": "M21 21l-4.3-4.3M10 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16z",
+  "settings": "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0-6v3m0 14v3M4.9 4.9 7 7m10 10 2.1 2.1M2 12h3m14 0h3M4.9 19.1 7 17m10-10 2.1-2.1",
+  "shield": "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Zm0-14v5m0 4h.01",
+  "truck": "M3 7h11v10H3zM14 11h4l3 3v3h-7zM7 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm10 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
+  "x": "M18 6 6 18M6 6l12 12",
+  "user": "M20 21a8 8 0 0 0-16 0M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z",
+  "waypoints": "M4 4a2 2 0 1 0 4 0 2 2 0 1 0-4 0M16 20a2 2 0 1 0 4 0 2 2 0 1 0-4 0M8 4h3a4 4 0 0 1 0 8H9a3 3 0 0 0 0 6h7",
+  "alert": "M12 9v4m0 4h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z",
+  "info": "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm0-14v4m0 4h.01",
+  "arrowUp": "M12 19V5m0 0-6 6m6-6 6 6",
+  "bellRing": "M10.3 21h3.4M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M2 8c0-2.2.8-4.3 2.3-5.8M22 8c0-2.2-.8-4.3-2.3-5.8",
+  "book": "M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2V3Zm20 0h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7V3Z",
+  "panels": "M3 3h18v18H3zM3 9h18M9 21V9",
+  "messages": "M8 18H5l-3 3V7a4 4 0 0 1 4-4h9a4 4 0 0 1 4 4v5M22 12a4 4 0 0 1-4 4h-5l-4 3v-7a4 4 0 0 1 4-4h5a4 4 0 0 1 4 4Z",
+  "fileSpreadsheet": "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h2M14 13h2M8 17h2M14 17h2",
+  "messageText": "M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4zM7 8h10M7 12h6",
+  "receipt": "M4 2v20l2-2 2 2 2-2 2 2 2-2 2 2 2-2 2 2V2l-2 2-2-2-2 2-2-2-2 2-2-2-2 2-2-2ZM8 9h8M8 13h6",
+  "route": "M3 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0M15 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15",
+  "scanText": "M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8h8M7 12h10M7 16h6",
+  "gauge": "M4 14a8 8 0 0 1 16 0M12 14l4-4M6 18h12",
+  "packageSearch": "M21 8l-9-5-9 5 9 5 9-5ZM3 8v8l9 5 3-1.7M12 13v8M16 16a3 3 0 1 0 6 0 3 3 0 1 0-6 0M21 19l2 2",
+  "filePen": "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h6M14 2v6h6v4M13 18l6.5-6.5 2 2L15 20h-2v-2Z",
+  "usersRound": "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8",
+  "filter": "M3 5h18l-7 8v5l-4 2v-7z",
+  "locate": "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v2M12 20v2M2 12h2M20 12h2"
+};
+const $ = id => document.getElementById(id);
+const safe = value => String(value).replace(/[&<>"']/g, ch => ({
+  '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+})[ch]);
+const icon = (name, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
+const tag = (text, type = '') => `<span class="tag ${type}">${text}</span>`;
+const btn = (action, text, type = '', glyph = '') => `<button data-action="${action}" class="btn ${type}">${glyph ? icon(glyph) : ''}${text}</button>`;
+const head = (glyph, title, aside = '') => `<div class="panel-head">${icon(glyph)}<h2>${title}</h2>${aside}</div>`;
+const notice = text => {
+  const toast = $('toast');
+  clearTimeout(notice.timer);
+  toast.textContent = text;
+  toast.hidden = false;
+  notice.timer = setTimeout(() => toast.hidden = true, 2400);
+};
+const vehicles = [
+  {plate:'苏E6K218', driver:'王师傅', km:6, price:1680, type:'9.6 米厢车', tons:10, slots:16},
+  {plate:'浙A2P637', driver:'陈师傅', km:18, price:1580, type:'9.6 米厢车', tons:10, slots:16},
+  {plate:'苏E3M156', driver:'邹师傅', km:4, price:960, type:'4.2 米厢车', tons:2, slots:4}
+];
+// One set of operating rules and a single consignment for the entire journey.
+const modules = [
+  {name:'下订单', page:'线上下单', role:'接单员', person:'林晓', icon:'receipt', detail:'核对客户发货要求', rules:['入仓预约号必填','卸货月台必填']},
+  {name:'运输计划', page:'运输计划', role:'计划员', person:'陈静', icon:'route', detail:'合单与装载', rules:['匹配同仓同时段订单','查看全部待发订单']},
+  {name:'调度车辆', page:'车辆调度', role:'调度员', person:'王磊', icon:'truck', detail:'比价选车与派车', rules:['离提货仓近的优先','运输报价低的优先']},
+  {name:'在途监控', page:'在途监控', role:'跟单员', person:'周宁', icon:'gauge', detail:'预警与跟进', rules:['按预计晚到时长筛选','查看全部在途车辆']}
+];
+const sourceText='苏州吴中仓发 32 台洗衣机，8 托、4.8 吨，今天 16:00 前送到杭州钱塘仓。';
+const defaultNeed='帮我把家电配送做成一套线上系统。接单时核对入仓预约号，同仓同时段的订单可以合车。派车优先找近车，预计晚到 30 分钟就提醒跟单员。';
+const initial = () => ({
+  need:defaultNeed, modes:[0,0,0,0], threshold:30, paired:true, vehicle:0,
+  booking:'QT-1836', dock:'3 号月台', remark:'请直立运输，轻拿轻放。',
+  note:'已和钱塘仓确认，今天可延至 17:00 入仓。到仓前 15 分钟再联系收货人。'
+});
+let state=initial(), stage=0, key='brief', done=false;
+let time=0, index=0, playing=false, speed=1, frameId=0, last=0, lastDraw=0;
+let filterMode=null, selectedTrip=0, reviewing=false;
+const current = () => modules[stage];
+const setup = () => key==='brief'||key==='system';
+const mode = () => state.modes[stage];
+const rule = i => i===3 && !state.modes[3]? `预计晚到 ${state.threshold} 分钟提醒` : modules[i].rules[state.modes[i]];
+const cargoPicked = () => stage>1 || (stage===1 && ['action','done'].includes(key));
+const load = () => state.paired && cargoPicked() ?
+  {count:2,pallets:12,tons:7.2} : {count:1,pallets:8,tons:4.8};
+const altered = () => {
+  if (filterMode!==null) return filterMode;
+  if (stage===2) return key==='work' ? 1-mode() : mode();
+  if (key==='work') return 1;
+  if (stage===3 && !risky().length) return 1;
+  return mode();
+};
+const fmt = price=>price.toLocaleString('zh-CN');
+const truck = () => vehicles[state.vehicle];
+const eligible = v => v.tons>=load().tons && v.slots>=load().pallets;
+const activeOrder = 'DD1218-036';
+const planId = 'JH1218-012';
+const waybill = 'YD1218-088';
+const moduleLink = (i,content) => `<button data-action="openPage" data-index="${i}">${content}</button>`;
+const orderField = () => state.modes[0] ? '卸货月台' : '入仓预约号';
+const fieldKey = () => state.modes[0] ? 'dock' : 'booking';
+const sumText = () => `${load().count} 单 · ${load().pallets} 托 · ${load().tons} 吨`;
+const arrivalDeadline = '16:00';
+function trips() {
+  return [
+    {plate:truck().plate, driver:truck().driver, id:waybill, to:'杭州钱塘仓', planned:arrivalDeadline, eta:'16:35', point:'G1522 常台高速嘉兴枢纽附近', cause:'前方拥堵，车流缓慢', departure:'12:00', via:'13:15 经过吴江南', distance:'92 / 168 公里'},
+    {plate:'浙B5R906', driver:'徐师傅', id:'YD1218-071', to:'宁波北仑仓', planned:'17:00', eta:'17:12', point:'G15 沈海高速海盐段', cause:'跨海大桥入口缓行', departure:'11:30', via:'13:05 经过嘉兴南', distance:'126 / 248 公里'},
+    {plate:'苏E8Y361', driver:'张师傅', id:'YD1218-095', to:'上海青浦仓', planned:'15:30', eta:'15:10', point:'G50 沪渝高速汾湖段', cause:'沿途通行正常', departure:'13:20', via:'14:05 经过平望', distance:'51 / 92 公里'}
+  ].map(t=>({...t, delay:minutes(t.eta)-minutes(t.planned)}));
+}
+const minutes = s => Number(s.slice(0,2))*60 + Number(s.slice(3));
+const risky = () => trips().filter(t=>t.delay>=state.threshold);
+const delayText = t => t.delay>0 ? `预计晚 ${t.delay} 分钟` : `预计早 ${-t.delay} 分钟`;
+const nums = value => String(Math.floor(value)).padStart(2,'0');
+const formatTime = value => nums(value/60)+':'+nums(value%60);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Only the first two cues introduce the system. All subsequent operations use its business pages.
+const chapters=[
+  [
+    ['brief',8,'用一句话说清配送流程','把接单、合单、选车和晚到提醒的要求一起告诉大卡数字人。四个岗位共用同一套系统。','#primary'],
+    ['system',5,'开始办理第一笔配送','四个岗位的工作台已经就绪。现在从江南电器的发货消息开始，跟着这批货走一遍。','#primary'],
+    ['work',5,'接收客户发货消息','江南电器要从苏州发 32 台洗衣机到杭州。把客户原话带入下单表。','#primary'],
+    ['check',5,'补齐入仓信息',()=>`收发仓库、货量和到货要求已填好。还差${orderField()}，从客户的补充回复中带入。`,'#primary'],
+    ['action',5,'核对后提交订单',()=>`${orderField()}为 ${state[fieldKey()]}。确认 8 托、4.8 吨洗衣机要在 16:00 前送到杭州钱塘仓。`,'#primary'],
+    ['done',4,'订单进入待发列表',()=>`订单 ${activeOrder} 已提交。计划员接着安排这批货，收发信息无需再填。`,'#primary']
+  ],[
+    ['work',5,'在待发订单里找同车货物','苏州吴中仓有 3 单待发。洗衣机订单已经选中，再核对其他订单的收货仓和到货时间。',()=>mode()?'#pair':'#filter0'],
+    ['match',5,'选中同仓的冰箱订单',()=>mode()?'冰箱也要送到钱塘仓，今天 16:00 前到货。宁波的空调另排。':'筛出同仓同时段的两笔订单。勾选 4 托冰箱，看看这两批货能否同车。','#pair'],
+    ['action',6,'检查装载量',()=>state.paired?'12 托共 7.2 吨，占用 75% 的托位。一辆核载 10 吨的车就能装下。':'这次只发 8 托洗衣机，占用一半托位。冰箱订单留在待发列表。','#primary'],
+    ['done',4,'把车次交给调度员',()=>`计划 ${planId} 已生成，12:00 从苏州吴中仓发车。调度员按 ${load().tons} 吨货物找车。`,'#primary']
+  ],[
+    ['work',5,'先排除装不下的车',()=>mode()?'最近的 4.2 米车装不下。比较其余两辆车的运输报价。':'报价最低的车只能装 2 吨。两辆 9.6 米车都能装下，再按到提货仓的距离比较。',()=>mode()?'#filter1':'#filter0'],
+    ['rank',5,'比较距离和报价',()=>mode()?'浙A2P637 报价低 100 元，离提货仓 18 公里。选这辆车控制运费。':'苏E6K218 离提货仓 6 公里，比另一辆车少空驶 12 公里。选它赶中午发车。','#vehiclePick'],
+    ['action',5,'确认派车',()=>`由${truck().driver}驾驶 ${truck().plate}，运费 ${fmt(truck().price)} 元。核对货量和装卸地点后派车。`,'#primary'],
+    ['done',6,'司机接单并发车',()=>`${truck().driver}在手机上收到运单 ${waybill}，核对入仓信息。12:00 装车完毕，确认发车。`,'#depart']
+  ],[
+    ['work',5,'查看在途车辆',()=>`14:20 有 3 辆车在途，2 辆预计晚到。${mode()||!risky().length?'查看每辆车的预计到货时间。':'按晚到 '+state.threshold+' 分钟的条件筛选。'}`,()=>mode()||!risky().length?'#tripOpen':'#filter0'],
+    ['risk',5,'打开这趟车的运单',()=>`${truck().plate} 原定 16:00 前到仓，预计 16:35 到。打开运单查明原因。`,'#tripOpen'],
+    ['action',6,'核实晚到原因','车辆在嘉兴枢纽附近遇到拥堵，预计晚到 35 分钟。提前联系钱塘仓，确认能否保留卸货月台。','#primary'],
+    ['follow',7,'登记收货仓的回复','仓库同意延至 17:00 入仓。把沟通结果写进运单，保留原定的 16:00 到货要求。','#primary'],
+    ['done',4,'客服同步看到跟进记录','车辆仍在途中。客服能看到最新安排，跟单员会继续关注车辆到仓情况。','#primary'],
+    ['all',7,'回看这笔配送',()=>`从下单到派车，${sumText()} 由${truck().driver}承运。预计 16:35 到仓，客服已掌握收货安排。`]
+  ]
+];
+let duration=0;
+const cues=chapters.flatMap((steps,s)=>steps.map(([name,seconds,title,caption,target],i)=>{
+  const cue={stage:s,key:name,start:duration,seconds,title,caption,target,number:i+1};
+  duration+=seconds;
+  return cue;
+}));
+const cueIndex=(s,k)=>cues.findIndex(c=>c.stage===s&&c.key===k);
+const jumpTo=(s,k,run=false)=>seek(cues[cueIndex(s,k)].start,run);
+const read=value=>typeof value==='function'?value():value;
+function guide() {
+  const c=cues[index];
+  $('coachTitle').textContent=$('shortCaption').textContent=c.title;
+  $('caption').textContent=read(c.caption);
+  $('current').textContent=setup()?'业务需求':current().name;
+  $('position').textContent=setup()?c.number+' / 2':(c.number-(stage?0:2))+' / '+(chapters[stage].length-(stage?0:2));
+  $('app').dataset.actionKey=stage+'-'+key;
+  $('previousAction').disabled=!index;
+  $('nextAction').disabled=index===cues.length-1;
+  $('prev').disabled=setup();
+  $('next').disabled=stage===3;
+}
+function hint(message,id) {
+  const input=$(id), err=$('formError');
+  err.textContent=message;
+  err.hidden=false;
+  input.setAttribute('aria-invalid','true');
+  input.focus();
+  focusItem(err);
+}
+const good = text => tag(text,'good');
+const label = (glyph,text) => `<div class="row"><span class="icon-box">${icon(glyph)}</span><h3>${text}</h3></div>`;
+const section = (title,aside='') => `<div class="between section"><h4>${title}</h4>${aside}</div>`;
+const note = (text,type='',glyph='info') => `<div class="note ${type}">${icon(glyph)}<span>${text}</span></div>`;
+const valuePair = (text,value) => `<div class="fact"><small>${text}</small><b>${value}</b></div>`;
+function progressView() {
+  const isIntro=setup();
+  const total=key==='all';
+  const started=stage>0||done;
+  const status=['08:40','09:00','12:00','14:25'];
+  const prev=[activeOrder,planId,waybill,'已登记跟进记录'];
+  const facts=['核对发货要求','复核同车订单','比选可用车辆','跟进到货时效'];
+  const currentTime=done?status[stage]:[key==='work'?'08:32':'08:36','09:00','10:30','14:20'][stage];
+  const top=total?'本次配送':isIntro?'华东家电配送':'配送进度';
+  const detail=isIntro?'四个岗位的工作':'运输环节';
+  const ids=['江南电器',activeOrder,planId,waybill];
+  const title=total?'江南电器':isIntro?'华东家电配送':ids[stage];
+  const subtitle=isIntro?'苏州吴中仓 → 杭州钱塘仓':stage<2?'洗衣机 · 8 托 · 4.8 吨':sumText();
+  return head(isIntro?'panels':'route',isIntro?'我的数字人':top,'<small>12 月 18 日</small>')+
+    `<div class="content progress-side">
+      <div class="job-title"><h3>${title}</h3><small>${subtitle}</small></div>
+      <div class="section between"><h4>${total?'业务记录':detail}</h4></div>
+      <div class="job-steps">${modules.map((m,i)=>{
+        const past=!isIntro && (stage>i||i===stage&&done);
+        const active=!isIntro&&!total&&stage===i;
+        const content=isIntro ? ['核对信息，提交订单','同仓合单，检查装载','比较距离与运费','发现晚到，记录处理结果'][i] : past?prev[i]:active?facts[i]:m.role+' · '+m.person;
+        return `<button class="job-row ${past?'complete':''} ${active?'active':''}" data-action="${total?'openPage':'stage'}" data-index="${i}">
+          <span class="node">${icon(past?'check':m.icon)}</span>
+          <span><b>${isIntro?m.role:m.page}</b><small>${content}</small></span>
+          <small>${isIntro?m.person:past?status[i]:active?currentTime:''}</small>
+        </button>`;
+      }).join('')}</div>
+      ${!isIntro?`<div class="delivery-fact">${icon('alarmClock')}<div><b>16:00 前到达钱塘仓</b><small>${started?orderField()+' · '+safe(state[fieldKey()]):'客户要求 · 12 月 18 日'}</small></div></div>`:''}
+    </div>`;
+}
+function introPage() {
+  if (key==='system') return `<div class="between">${label('panels','华东家电配送')}${good('已就绪')}</div>
+    ${routeLine()}
+    ${section('业务工作台','<small>4 项功能</small>')}
+    <div class="summary-list">${modules.map((m,i)=>`<button data-action="stage" data-index="${i}">
+      <span class="icon-box">${icon(m.icon)}</span>
+      <span><b>${m.page}</b><small>${m.role} · ${m.person}</small></span>
+      <span>${rule(i)}</span>${icon('chevron')}</button>`).join('')}</div>
+    ${note('江南电器刚发来一条发货消息。接单后，订单会直接进入计划员的待发列表。','','messages')}`;
+  return `<div class="between">${label('messages','搭建配送工作台')}<small>华东家电配送</small></div>
+    ${section('<label for="need">你们平常怎么安排配送？</label>')}
+    <div class="first-input"><textarea id="need" aria-label="描述配送需求" maxlength="260" placeholder="说说接单、合单、派车和跟单的要求">${safe(state.need)}</textarea>
+      <div class="between"><small>用业务语言描述日常工作</small><button class="text-btn" data-action="restore">${icon('refresh')}恢复默认要求</button></div>
+    </div>
+    ${section('各环节的业务规则','<small>可按实际需要调整</small>')}
+    <div class="settings">${modules.map((m,i)=>`<label>${icon(m.icon)}<b>${m.name}</b>
+      <select data-rule="${i}" aria-label="${m.name}规则">${m.rules.map((v,n)=>`<option value="${n}" ${state.modes[i]===n?'selected':''}>${!n&&i===3?ruleForThreshold():v}</option>`).join('')}</select>
+      </label>`).join('')}</div>`;
+}
+function incomingOrder() {
+  return `<div class="between">${label('messages','江南电器发货群')}${tag('待接单','pending')}</div>
+    <div class="customer-request"><div class="between"><b>江南电器</b><small>08:30</small></div><p>${sourceText}</p></div>
+    ${section('识别出的发货信息')}
+    ${routeLine()}
+    <div class="grid inputs">${valuePair('货物','洗衣机 · 32 台')}${valuePair('货量','8 托 · 4.8 吨')}${valuePair('要求到货','12 月 18 日 16:00 前')}${valuePair(orderField(),'<span class="pending-text">待补充</span>')}</div>
+    ${note(`客户没有提供${orderField()}，接单员已在群里询问。`,'warn','alert')}`;
+}
+function primaryText() {
+  if (key==='brief') return '生成配送系统';
+  if (key==='system') return '开始下单';
+  if (key==='all') return '重新办理这笔配送';
+  if (done) return ['制定运输计划','去调度车辆','进入在途监控','查看配送记录'][stage];
+  if (key==='work' && stage===0) return '带入下单表';
+  if (key==='check') return '带入客户回复';
+  if (stage===1&&['work','match'].includes(key)) return '合并同车订单';
+  if (stage===2&&['work','rank'].includes(key)) return altered()?'选择低价车辆':'选择最近车辆';
+  if (stage===3&&['work','risk'].includes(key)) return risky().length||altered()?'查看运单':'查看全部车辆';
+  if (key==='follow') return '保存跟进记录';
+  return ['提交订单','确认运输计划','确认派车',selectedTrip?'返回车辆列表':'填写跟进记录'][stage];
+}
+function centerView() {
+  const all=key==='all';
+  const name=setup()?key==='brief'?'业务需求':'我的数字人':all?'配送记录':current().page;
+  const main=setup()?introPage():all?overviewPage():[orderPage,planPage,vehiclesPage,transitPage][stage]();
+  const footer=setup()?'':all?'':done?['订单已提交','计划已确认','司机已收到运单','仍在运输中'][stage]:
+    ['核对发货要求',sumText(),key==='action'?truck().plate:'选择承运车辆','核实到货情况'][stage];
+  const who=setup()||all?'':tag(current().role+' · '+current().person);
+  return head(setup()||all?'panels':current().icon,name,who)+
+    `<div class="content workspace"><div class="sheet">
+      ${main}
+      <p hidden class="error" role="alert" id="formError"></p>
+    </div></div>
+    <div class="foot">
+      <small>${footer}</small><span class="spacer"></span>
+      ${key==='system'?btn('settings','返回需求'):key==='brief'?btn('run','直接下单'):reviewing?btn('summary','返回记录'):''}
+      ${stage===1 && ['work','match'].includes(key)?btn('single','单独发车'):''}
+      <button class="btn primary" id="primary" data-action="primary">${primaryText()}${icon(all?'refresh':'chevron')}</button>
+    </div>`;
+}
+function routeLine() {
+  return `<div class="journey">
+    <div><small>提货仓</small><h3>苏州吴中仓</h3></div>
+    <div class="line"><small>${stage===0?'家电配送':'12:00 发车'}</small><div>${icon('truck')}</div></div>
+    <div><small>收货仓</small><h3>杭州钱塘仓</h3></div>
+  </div>`;
+}
+function orderPage() {
+  if (key==='work') return incomingOrder();
+  const filled = key==='action'||done;
+  return `<div class="between">${label('receipt',done?'订单 '+activeOrder:'客户发货单')}${done ? tag('待计划') : good('已识别发货信息')}</div>
+    ${routeLine()}
+    ${section('发货信息','<small>12 月 18 日</small>')}
+    <div class="grid inputs">
+      ${[['客户名称','江南电器'],['要求到货','12 月 18 日 16:00 前'],['货物名称','洗衣机 · 32 台'],['货量','8 托 · 4.8 吨']].map(([k,v])=>valuePair(k,v)).join('')}
+    </div>
+    ${section('收货要求')}
+    <div class="grid">
+      <label class="emphasis" id="extraField"><span>${orderField()} <em>*</em></span><input id="extra" required maxlength="24" placeholder="请输入${orderField()}" ${done?'readonly':''} value="${filled?safe(state[fieldKey()]):''}"></label>
+      <label><span>运输备注</span><input id="remark" maxlength="60" value="${safe(state.remark)}" ${done?'readonly':''}></label>
+    </div>
+    ${done?note('已进入运输计划的待发订单列表。','success','check'):note(filled?'收货要求已补全，可以提交订单。':`客户已回复${orderField()}，请核对后填入。`,filled?'success':'warn',filled?'check':'alert')}`;
+}
+function tabs(labels) {
+  return `<div class="switcher">${labels.map((s,i)=>`<button id="filter${i}" data-action="filter" data-index="${i}" aria-pressed="${altered()===i}">${s}</button>`).join('')}</div>`;
+}
+function planPage() {
+  const cargo=load();
+  const all=altered()===1;
+  const line=(id,goods,qty,status,check,dest='杭州钱塘仓')=>`<div class="record order ${status==='本单' || status==='已选'?'chosen':''}">
+    ${check}<div><b>${id}</b><small>${goods} · ${qty}</small></div>
+    <div>${dest}<small>16:00 前到货</small></div><div>${tag(status,status==='不同仓'?'pending':status==='可合单'?'good':'')}</div></div>`;
+  return `<div class="between">${label('route',done?'计划 '+planId:'待发订单')}${done ? tag('待调度') : '<small>苏州吴中仓 · 12 月 18 日</small>'}</div>
+    ${section('同车订单',tabs(['可合单','全部 3 单']))}
+    <div class="records">
+      ${line(activeOrder,'洗衣机','8 托 · 4.8 吨','本单','<span class="checkmark">'+icon('check')+'</span>')}
+      ${line('DD1218-029','冰箱','4 托 · 2.4 吨',cargo.count===2?'已选':'可合单',`<button class="pick" role="checkbox" aria-label="将冰箱订单加入同一车次" aria-checked="${cargo.count===2}" id="pair" data-action="pair" ${done?'disabled':''}><span>${cargo.count===2?icon('check'):''}</span></button>`)}
+      ${all ? line('DD1218-032','空调','6 托 · 3.6 吨','不同仓','<span class="locked"></span>','宁波北仑仓'):''}
+    </div>
+    ${section('装载预览','<small>9.6 米厢车 · 核载 10 吨</small>')}
+    <div class="carload" id="cargo">
+      <div class="pallets" aria-label="已用 ${cargo.pallets} 个托位，共 16 个">${Array.from({length:16},(_,i)=>`<i class="${i%8<4?'blue':cargo.count===2 && i%8<6?'teal':''}"></i>`).join('')}</div>
+      <div class="legend"><span>洗衣机 8 托</span>${cargo.count===2?'<span>冰箱 4 托</span>':''}<span>空余 ${16-cargo.pallets} 托</span></div>
+    </div>
+    <div class="metrics">${valuePair('同车订单',cargo.count+' 单')}${valuePair('货物重量',cargo.tons+' 吨')}${valuePair('托位使用率',(cargo.pallets/16*100)+'%')}</div>
+    ${done?note(`已安排 12:00 发车，计划 ${planId} 已交给调度员。`,'success','check'):''}`;
+}
+function vehiclesPage() {
+  const chosen=key==='action'||done;
+  const picked=truck();
+  const list=[...vehicles].sort((a,b)=>Number(eligible(b))-Number(eligible(a)) || (altered() ? a.price-b.price : a.km-b.km));
+  return `<div class="between">${label('truck',done?'运单 '+waybill:'为计划 '+planId+' 派车')}${done?good('已派车'):tag('待派车')}</div>
+    ${routeLine()}
+    <div class="between data-row"><b>${sumText()}</b><span>16:00 前到货</span></div>
+    ${section('比选车辆',tabs(['近车优先','低价优先']))}
+    <div class="records vehicles">${list.map((v,i)=>{
+      const checked = chosen && v===picked;
+      return `<button ${!i?'id="vehiclePick"':''} class="record vehicle ${checked?'chosen':''}" data-action="vehicle" data-index="${vehicles.indexOf(v)}" aria-pressed="${checked}" ${!eligible(v)||done?'disabled':''}>
+        <span class="radio">${checked?icon('check'):''}</span>
+        <span><b>${v.plate}</b><small>${v.driver} · ${v.type}</small></span>
+        <span>${v.tons} 吨<small>${v.slots} 托位</small></span>
+        <span>${v.km} 公里<small>空驶距离</small></span>
+        <span><b>¥${v.price.toLocaleString('zh-CN')}</b><small>运输报价</small></span>
+        ${!eligible(v)?tag('装不下','pending'):checked?good('已选'):!i?tag(altered()?'最低价':'最近'):'<span>可用</span>'}
+      </button>`;
+    }).join('')}</div>
+    ${chosen ? note(`${picked.plate} · ${picked.driver} · ${sumText()}，${done?'司机已收到运单。':'确认后生成运单。'}`,'success','check') : note('先检查核载和托位，再按选定的顺序排列可用车辆。','','truck')}`;
+}
+
+function transitPage() {
+  const open=key==='action'||key==='follow'||done;
+  const t=trips()[selectedTrip];
+  const list=altered()?trips():risky();
+  const track=`<div class="between">${label('gauge','在途车辆')}<small>12 月 18 日 · 14:20 更新</small></div>
+    <div class="metrics">
+      ${valuePair('在途车辆',trips().length+' 辆')}${valuePair('预计晚到',trips().filter(row=>row.delay>0).length+' 辆')}${valuePair('达到预警条件',risky().length+' 辆')}
+    </div>
+    ${section('到货时效',tabs(['晚到 ≥ '+state.threshold+' 分钟','全部车辆']))}
+    <div class="records">${list.map(row=>`<button class="record trip" ${row.id===waybill?'id="tripOpen"':''} data-action="trip" data-index="${trips().findIndex(item=>item.id===row.id)}">
+      <span><b>${row.plate}</b><small>${row.to}</small></span><span>${row.planned}<small>要求到货</small></span><span>${row.eta}<small>预计到货</small></span>
+      ${tag(delayText(row),row.delay>=state.threshold?'danger':row.delay>0?'pending':'good')}${icon('chevron')}</button>`).join('')||'<p class="empty">没有达到预警条件的车辆，可切换到全部车辆。</p>'}</div>
+    ${list.length?note(`${list[0].plate} · ${list[0].point}，${list[0].cause}。`,list[0].delay>=state.threshold?'warn':'','locate'):''}`;
+  if (!open) return track;
+  return `<div class="between"><button data-action="list" class="text-btn">${icon('chevron','back')}在途车辆</button>${tag(t.delay>=state.threshold?'高风险':t.delay>0?'待核实':'在途',t.delay>=state.threshold?'danger':t.delay>0?'pending':'')}</div>
+    <div class="between identity-trip"><h3>${t.plate}　${t.driver}</h3><span>${t.id}</span></div>
+    <div class="metrics">${valuePair('要求到货',t.planned)}${valuePair('预计到货',t.eta)}${valuePair(t.delay>0?'预计晚到':'预计提前',Math.abs(t.delay)+' 分钟')}</div>
+    ${section('运输进度','<small>'+t.distance+'</small>')}
+    <div class="triplog">
+      <div><b>${t.departure}</b><span>苏州吴中仓发车<small>${t.via}</small></span></div>
+      <div class="now"><b>14:20</b><span>${t.point}<small>${t.cause}</small></span></div>
+      <div><b>${t.eta}</b><span>预计到达${t.to}</span></div>
+    </div>
+    ${selectedTrip===0 && (key==='follow'||done) ?
+      `<div id="followBox">${section('跟进记录',done?good('14:25 已记录'):'<small>跟单员 · 周宁</small>')}
+        ${done ? note(safe(state.note),'success','check') : `<textarea id="followNote" maxlength="200" aria-label="跟进记录" placeholder="填写沟通结果和下一步安排">${safe(state.note)}</textarea>`}</div>` :
+      note(t.delay>0?'先联系收货仓确认能否保留月台。':'预计可按时到仓，继续关注车辆进度。',t.delay>0?'warn':'','alarmClock')}`;
+}
+function overviewPage() {
+  const records=[
+    [activeOrder,`洗衣机 8 托 · ${orderField()} ${safe(state[fieldKey()])}`],
+    [planId,sumText()+' · 12:00 发车'],
+    [waybill,`${truck().plate} · ${truck().driver} · 运费 ¥${truck().price}`],
+    ['预计晚到 35 分钟','16:35 预计到仓 · 已跟进']
+  ];
+  return `<div class="between">${label('panels','华东家电配送')}${tag('在途 · 已跟进')}</div>
+    ${routeLine()}${section('这笔业务的 4 个环节','<small>12 月 18 日</small>')}
+    <div class="summary-list">${modules.map((m,i)=>moduleLink(i,`<span class="icon-box">${icon(m.icon)}</span>
+      <span><b>${m.name}</b><small>${m.role} · ${m.person}</small></span>
+      <span><b>${records[i][0]}</b><small>${records[i][1]}</small></span>${icon('chevron')}`)).join('')}</div>
+    ${note('最新跟进　'+safe(state.note),'success','messages')}`;
+}
+function phoneView() {
+  const all = key==='system'||key==='all';
+  const stageNames = modules.map(m=>m.page);
+  const glyphs = ['receipt', 'route', 'truck', 'bellRing'];
+  const booking = safe(state.booking || 'QT-1836');
+  const dock = safe(state.dock || '3 号月台');
+  const confirmed = ['check','action','done'].includes(key);
+  const selected = done || key === 'action';
+  const detail = (label, value) => `<div class="mp-field"><small>${label}</small><span>${value}</span></div>`;
+  const label = (symbol, text) => `<div class="mp-label">${icon(symbol)}${text}</div>`;
+  const stop = (title, info, type = '') => `<div class="mp-stop ${type}"><b>${title}</b><small>${info}</small></div>`;
+  const route = (start, end) => `<div class="mp-route">${stop('苏州吴中仓',start)}${stop('杭州钱塘仓',end,'mp-end')}</div>`;
+  const tally = () => {
+    const { count,pallets,tons } = load();
+    return `<div class="mp-tally">${[[count,'订单','单'],[pallets,'托数','托'],[tons,'重量','吨']].map(([value,name,unit]) =>
+      `<div><small>${name}</small><b>${safe(value)}</b> ${unit}</div>`).join('')}</div>`;
+  };
+  let panel, heading, status, clock, content;
+  if (all) {
+    panel = key==='system'?'手机工作台':'配送记录';
+    heading = '华东家电配送';
+    status = key==='system'?tag('已就绪','good'):tag('在途');
+    clock = key==='system'?'08:30':'14:25';
+    const roles = ['接单员 · 录入客户发货需求','计划员 · 合并同线路订单','调度员 · 匹配车辆和司机','跟单员 · 记录晚到安排'];
+    content = `<div class="mp-menu-title">${label('panels','我的数字人功能')}<small>4 项</small></div>
+      <nav aria-label="华东家电配送业务功能">${stageNames.map((name,i) =>
+        `<button type="button" class="mp-link" data-action="${key==='all'?'openPage':'stage'}" data-index="${i}">
+          <span class="mp-symbol">${icon(glyphs[i])}</span><span><strong>${name}</strong><small>${roles[i]}</small></span>${icon('chevron')}
+        </button>`).join('')}</nav>`;
+  } else if (stage === 0) {
+    panel = '客户发货群';
+    heading = '江南电器发货群';
+    status = done ? tag('已接单','good') : confirmed ? tag('已补充') : tag('待补充','pending');
+    clock = done ? '08:40' : confirmed ? '08:36' : '08:32';
+    const message = (mine, text) => `<div class="mp-message${mine?' mp-reply':''}">
+      <span class="mp-face" aria-hidden="true">${mine?'林':'江'}</span>
+      <div><small>${mine?'接单员':'江南电器'}</small><p>${text}</p></div></div>`;
+    content = `<div class="mp-chat">
+      <small class="mp-stamp">12 月 18 日　08:30</small>
+      ${message(false,sourceText)}
+      ${message(true,'收到，请补充入仓预约号和月台。')}
+      ${confirmed ? message(false,`预约号 ${booking}，${dock}卸货。`) : ''}
+      ${done ? `<div class="mp-receipt">${label('check','订单已受理')}<b>DD1218-036</b></div>` : ''}
+    </div>`;
+  } else if (stage === 1) {
+    panel = '计划员手机端';
+    heading = '运输计划';
+    status = done ? tag('待调度') : tag('待计划','pending');
+    const paired = load().count === 2;
+    clock = '09:00';
+    const order = (id, goods, quantity, included) => `<div class="mp-order">
+      <span class="mp-symbol">${icon(included?'check':'receipt')}</span>
+      <div><strong>${id}</strong><small>${goods} · ${quantity}</small></div>${included?'':tag(selected?'另排':'可合单',selected?'pending':'')}</div>`;
+    content = `<div class="mp-summary">
+      ${label('route',done?'运输计划已生成':paired?'同车配送':selected?'单独配送':'待计划货物')}
+      ${done ? '<b class="mp-number">JH1218-012</b>' : ''}
+      ${tally()}</div>
+      ${route('12 月 18 日装货','当天 16:00 前送达')}
+      <div class="mp-section">${label('list','同线路订单')}
+        ${order('DD1218-036','洗衣机','8 托 · 4.8 吨',true)}
+        ${order('DD1218-029','冰箱','4 托 · 2.4 吨',paired)}
+      </div>
+      <small class="mp-tip">两单装卸地点及到货时限相同，可安排同车配送。</small>`;
+  } else if (stage === 2) {
+    panel = '司机手机端';
+    heading = '我的运输任务';
+    status = done ? tag('已派车','good') : tag('待派车','pending');
+    clock = done ? '12:00':'10:30';
+    const vehicle = selected ? truck() : null;
+    content = `<div class="mp-summary">
+      ${label('truck',done?'收到新运单':selected?'等待调度派车':'暂无已分配任务')}
+      ${done ? '<b class="mp-number">YD1218-088</b>' : ''}
+      ${vehicle ? `<div class="mp-driver">${safe(vehicle.driver)} · ${safe(vehicle.plate)}</div>` : ''}
+      ${tally()}</div>
+      ${label('route',done?'运输线路':'可承接线路')}
+      ${route('12 月 18 日 12:00 计划发车','当天 16:00 前送达')}
+      <div class="mp-section">${label('packageSearch',done?'配送要求':'待确认货物')}
+        ${detail('货物',state.paired?'洗衣机、冰箱':'洗衣机')}
+        ${detail('预约号',booking)}${detail('卸货月台',dock)}
+      </div>`;
+  } else {
+    panel = '客服手机端';
+    heading = '在途进度';
+    status = done ? tag('已跟进','good') : key === 'follow' ? tag('跟进中') : tag('待跟进','pending');
+    clock = done ? '14:25' : '14:20';
+    const t = trips()[selectedTrip];
+    const high = t.delay>=state.threshold;
+    const normal = t.delay<=0;
+    if (!high&&!done) status=tag(normal?'在途':'待核实',normal?'':'pending');
+    content = `<div class="mp-summary ${high?'mp-warning':''}">
+      ${label(high?'alert':'alarmClock',normal?'预计准时到货':'预计晚到 '+t.delay+' 分钟')}
+      <div class="mp-times"><div><small>要求到货</small><b>${t.planned}</b></div>${icon('chevron')}<div><small>预计到货</small><b>${t.eta}</b></div></div>
+    </div>
+    <strong>${t.id}</strong><small class="mp-vehicle">${t.plate} · ${t.driver}</small>
+    <div class="mp-route">${stop('苏州吴中仓',t.departure+' 发车')}${stop(normal?'14:20 通行正常':'14:20 道路拥堵',t.point,high?'mp-block':'')}${stop(t.to,selectedTrip?t.planned+' 前到货':dock,'mp-end')}</div>
+    <div class="mp-section">${label(done?'check':'messages',done?'客服跟进记录':'跟进建议')}
+      <p class="mp-note">${done ? safe(state.note || '已记录晚到风险，继续关注到货时间。') : normal?'跟进运输进度，留意到仓时间。':'向客户说明预计到货时间，并与收货仓确认能否保留卸货月台。'}</p>
+    </div>`;
+  }
+  const symbol = all ? 'panels' : ['messages','route','truck','bellRing'][stage];
+  return head(symbol,panel,status) + `<div id="device"><div class="phone">
+    <div class="phone-top"><span>${clock}</span><i></i><div class="signals">5G<span class="battery"></span></div></div>
+    <div class="device-head">${heading}</div>
+    <div class="screen${!all && stage===0?' mp-conversation':''}">${content}</div>
+    ${stage===2&&done&&!reviewing?'<div class="depart-area"><button class="btn primary" id="depart" data-action="primary">确认发车</button></div>':''}
+  </div></div>`;
+}
+
+// Read the rules once. Changing the narrative or a select updates the same four choices.
+const ruleForThreshold=()=>`预计晚到 ${state.threshold} 分钟提醒`;
+function parseNeed(text) {
+  state.need=text;
+  const use=(i,primary,secondary)=>{
+    if (secondary.test(text)) state.modes[i]=1;
+    else if (primary.test(text)) state.modes[i]=0;
+  };
+  use(0,/预约号/,/月台/);
+  use(1,/可合单|同仓|合车|合单/,/全部订单|全部待发|所有订单/);
+  use(2,/近车|距离|离仓|就近|空驶/,/低价|运费优先|报价低|最便宜|按报价/);
+  use(3,/提醒|预警|晚到/,/全部在途|所有车辆|全部车辆/);
+  state.vehicle=state.modes[2];
+  const limit=text.match(/(\d+)\s*分钟/);
+  if (limit) state.threshold=Math.min(9999,Number(limit[1]));
+  document.querySelectorAll('[data-rule]').forEach((el,i)=>{
+    el.value=String(state.modes[i]);
+    if (i===3) el.options[0].textContent=ruleForThreshold();
+  });
+}
+function applyRules() {
+  if (!$('need').value.trim()) return hint('请输入配送要求，或恢复默认要求。','need');
+  if (!state.threshold||/(\d{5,})\s*分钟/.test(state.need)) return hint('提醒时间请填写 1 至 9999 的整分钟数。','need');
+  state.vehicle=state.modes[2];
+  jumpTo(0,'system');
+}
+function takeAction() {
+  if (key==='brief') return applyRules();
+  if (key==='system'||key==='all') return jumpTo(0,'work');
+  if (done) return stage===3 ? jumpTo(3,'all') : jumpTo(stage+1,'work');
+  if (stage===0) {
+    if (key==='work') return jumpTo(0,'check');
+    const input=$('extra');
+    if (!input.value.trim()) {
+      if (key==='action') return hint('请填写'+orderField()+'后再提交。','extra');
+      return jumpTo(0,'action');
+    }
+    state[fieldKey()]=input.value.trim();
+  } else if (stage===1 && key!=='action') {
+    return placeOrder(true);
+  } else if (stage===2 && key!=='action') {
+    state.vehicle=altered();
+    return jumpTo(2,'action');
+  } else if (stage===3) {
+    if (key==='work'||key==='risk') {
+      if (!altered()&&!risky().length) return filterRows(1);
+      return jumpTo(3,'action');
+    }
+    if (selectedTrip) return jumpTo(3,'work');
+    if (key==='action') return jumpTo(3,'follow');
+    if (!$('followNote').value.trim()) return hint('请填写本次沟通结果。','followNote');
+    state.note=$('followNote').value.trim();
+  }
+  jumpTo(stage,'done');
+}
+function placeOrder(paired) {
+  state.paired=paired;
+  jumpTo(1,'action');
+}
+function render() {
+  const c=cues[index];
+  stage=c.stage;
+  key=c.key;
+  done=key==='done'||key==='all';
+  $('steps').querySelectorAll('.step').forEach((el,i)=>{
+    const completed=i<stage || (i===stage&&done);
+    el.className='step'+(i===stage?' active':completed?' done':'');
+    el.querySelector('i').innerHTML=completed?icon('check'):i+1;
+    if (i===stage) el.setAttribute('aria-current','step'); else el.removeAttribute('aria-current');
+  });
+  const paneNames=['left','center','right'];
+  const tabNames=key==='all'?['业务记录','配送全程','手机端']:[
+    setup()?'岗位分工':'配送进度',setup()?key==='brief'?'业务需求':'工作台':current().page,
+    key==='system'?'手机端':['发货群','计划员端','司机端','客服端'][stage]
+  ];
+  $('tabs').innerHTML=tabNames.map((text,i)=>`<button data-action="pane" data-pane="${paneNames[i]}">${text}</button>`).join('');
+  $('left').innerHTML=progressView();
+  $('center').innerHTML=centerView();
+  $('right').innerHTML=phoneView();
+  const driver=stage===2&&done&&!reviewing;
+  choosePane(driver&&innerWidth<=1050?'right':'center');
+  guide();
+  arrange();
+  const screen=document.querySelector('.screen');
+  if (stage===0&&key==='check'||done&&(stage===0||stage===3)) screen.scrollTop=screen.scrollHeight;
+  const target={
+    check:'#extraField', match:'#pair', rank:'#vehiclePick', risk:'#tripOpen',
+    action:['#extra','#cargo','.vehicle.chosen','.triplog'][stage],
+    follow:'#followBox',done:'.sheet .note.success'
+  }[key];
+  if (target) focusItem(document.querySelector(target));
+  if (!setup()) focusItem(document.querySelector('.job-row.active'));
+  draw();
+}
+function filterRows(n) {
+  if (key==='work' && n===mode() && (stage===2 || n===0&&stage===1 || n===0&&stage===3&&risky().length)) {
+    return jumpTo(stage,['','match','rank','risk'][stage]);
+  }
+  filterMode=n;
+  $('center').innerHTML=centerView();
+  focusItem(document.querySelector('.switcher'));
+}
+function choosePane(id) {
+  $('panes').dataset.show=id;
+  for (const tab of $('tabs').children) {
+    const active=tab.dataset.pane===id;
+    tab.classList.toggle('active',active);
+    tab.setAttribute('aria-pressed',String(active));
+  }
+}
+function arrange() {
+  if (!$('coach').hidden) $('app').style.setProperty('--guide-height',$('coach').offsetHeight+'px');
+}
+function focusItem(el,animate=false) {
+  if (!el || !el.offsetWidth) return;
+  const area=el.closest('.content,.screen');
+  if (!area) return;
+  const box=area.getBoundingClientRect(), rect=el.getBoundingClientRect();
+  if (rect.top<box.top+4 || rect.bottom>box.bottom-4) {
+    area.scrollBy({top:rect.top-box.top-Math.max(8,(box.height-rect.height)/2),behavior:animate&&!reduced?'smooth':'instant'});
+  }
+}
+let pointerTarget=null;
+function clearPointer() {
+  pointerTarget?.classList.remove('pointed');
+  pointerTarget=null;
+  $('pointer').hidden=true;
+}
+function point(c) {
+  const remaining=c.start+c.seconds-time;
+  if (reduced || !playing || remaining>1.65 || !c.target) return;
+  const el=document.querySelector(read(c.target));
+  if (!el || el.disabled) return;
+  if (el.closest('#right') && !el.offsetWidth) choosePane('right');
+  if (!el.offsetWidth) return;
+  if (pointerTarget!==el) {
+    clearPointer();
+    pointerTarget=el;
+    focusItem(el,true);
+  }
+  if (remaining>1.2) return;
+  const rect=el.getBoundingClientRect();
+  if (rect.top<$('steps').getBoundingClientRect().bottom || rect.bottom>$('player').getBoundingClientRect().top) return;
+  const progress=1-remaining/1.2;
+  const move=Math.max(0,1-progress*1.8)**3;
+  const click=Math.max(0,(progress-.67)*3);
+  const pointer=$('pointer');
+  el.classList.add('pointed');
+  pointer.hidden=false;
+  pointer.style.left=rect.left+rect.width*.62-34*move+'px';
+  pointer.style.top=rect.top+rect.height*.6+18*move+'px';
+  pointer.style.opacity=Math.min(1,progress*7);
+  pointer.style.setProperty('--size',.35+click*1.65);
+  pointer.style.setProperty('--alpha',click?1-click:0);
+}
+function draw() {
+  const c=cues[index], progress=(time-c.start)/c.seconds;
+  $('seek').value=time;
+  $('seek').style.setProperty('--played',time/duration*100+'%');
+  $('elapsed').textContent=formatTime(time);
+  $('actionProgress').style.transform='scaleX('+progress+')';
+  $('steps').querySelectorAll('.track span').forEach((el,i)=>{
+    const start=cues[cueIndex(i,'work')].start, finish=cues[cueIndex(i+1,'work')].start;
+    el.style.width=Math.max(0,Math.min(1,(time-start)/(finish-start)))*100+'%';
+  });
+  if ($('need')) {
+    const value=state.need;
+    $('need').value=!playing||reduced ? value : value.slice(0,Math.ceil(value.length*Math.min(1,.1+progress*1.35)));
+    $('primary').disabled=!$('need').value.trim();
+  }
+  if (key==='follow' && $('followNote') && playing && !reduced) {
+    $('followNote').value=state.note.slice(0,Math.ceil(state.note.length*Math.min(1,progress*1.45)));
+  }
+  point(c);
+}
+function transport() {
+  $('toggle').innerHTML=playing?icon('pause')+'暂停':icon('play')+(time===duration?'播放':'继续');
+  document.body.classList.toggle('paused',!playing);
+}
+function pause() {
+  if (playing) {
+    if ($('need')) $('need').value=state.need;
+    if ($('followNote')) $('followNote').value=state.note;
+  }
+  playing=false;
+  cancelAnimationFrame(frameId);
+  clearPointer();
+  transport();
+}
+function tick(now) {
+  if (!playing) return;
+  time=Math.min(duration,time+Math.max(0,now-last)*speed/1000);
+  last=now;
+  if (time>=cues[index+1]?.start) {
+    clearPointer();
+    index=cues.findLastIndex(c=>time>=c.start);
+    resetScene();
+    render();
+  } else if (now-lastDraw>40 || time>=duration) {
+    draw();
+    lastDraw=now;
+  }
+  if (time>=duration) return pause();
+  frameId=requestAnimationFrame(tick);
+}
+function resume() {
+  if (time>=duration) return replay();
+  cancelAnimationFrame(frameId);
+  playing=true;
+  transport();
+  last=performance.now();
+  frameId=requestAnimationFrame(tick);
+}
+function seek(seconds,run=false) {
+  pause();
+  clearTimeout(notice.timer);
+  $('toast').hidden=true;
+  resetScene();
+  time=Math.max(0,Math.min(duration,seconds));
+  index=cues.findLastIndex(c=>time>=c.start);
+  playing=run&&time<duration;
+  render();
+  if (playing) resume();
+  else transport();
+}
+function replay() {
+  state=initial();
+  seek(0,true);
+}
+function resetScene() {
+  filterMode=null;
+  selectedTrip=0;
+  reviewing=false;
+}
+function toggle() {
+  if (playing) return pause();
+  if (key==='brief' && $('need').dataset.edited) {
+    applyRules();
+    if (key==='brief') return;
+  }
+  if (key==='action' && stage===0 && !$('extra').value.trim()) return hint('请填写'+orderField()+'后再提交。','extra');
+  if (key==='follow'&&!$('followNote').value.trim()) return hint('请填写沟通结果。','followNote');
+  if (selectedTrip||filterMode!==null||reviewing) return seek(time,true);
+  resume();
+}
+function selectStage(n) {
+  if (n===-1) return jumpTo(0,'brief',playing);
+  if (n>=0&&n<modules.length) jumpTo(n,'work',playing);
+}
+const actions={
+  replay,toggle,primary:takeAction,
+  previousAction:()=>seek(cues[index-1].start,playing),
+  nextAction:()=>seek(cues[index+1].start,playing),
+  prev:()=>selectStage(stage-1),next:()=>selectStage(setup()?0:stage+1),
+  stage:el=>selectStage(Number(el.dataset.index)),
+  pane:el=>choosePane(el.dataset.pane),
+  explain:()=>{
+    const hidden=!$('coach').hidden;
+    $('coach').hidden=hidden;
+    $('app').classList.toggle('guide-off',hidden);
+    $('guideToggle').setAttribute('aria-expanded',String(!hidden));
+    arrange();
+    $('guideToggle').focus({preventScroll:true});
+  },
+  speed:()=>{
+    speed=({1:1.5,1.5:2,2:.75,.75:1})[speed];
+    $('speed').textContent=speed+'×';
+    $('speed').setAttribute('aria-label','播放速度 '+speed+' 倍');
+  },
+  expand:async()=>{
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen();
+    } catch {notice('当前浏览器无法全屏显示。');}
+  },
+  restore:()=>{
+    state.threshold=30;
+    parseNeed(defaultNeed);
+    $('need').value=defaultNeed;
+    $('need').dataset.edited='1';
+    $('formError').hidden=true;
+    $('need').focus();
+  },
+  settings:()=>jumpTo(0,'brief'),
+  run:()=>jumpTo(0,'work'),
+  filter:el=>filterRows(Number(el.dataset.index)),
+  single:()=>placeOrder(false),
+  pair:()=>placeOrder(load().count!==2),
+  vehicle:el=>{
+    state.vehicle=Number(el.dataset.index);
+    jumpTo(2,'action');
+  },
+  trip:el=>{
+    jumpTo(3,'action');
+    selectedTrip=Number(el.dataset.index);
+    if (selectedTrip) {
+      $('center').innerHTML=centerView();
+      $('right').innerHTML=phoneView();
+      const trip=trips()[selectedTrip];
+      $('coachTitle').textContent='查看'+trip.plate+'的运输进度';
+      $('caption').textContent=trip.point+'，'+trip.cause+'。返回列表可查看其他车辆。';
+    }
+  },
+  list:()=>jumpTo(3,'work'),
+  summary:()=>jumpTo(3,'all'),
+  openPage:el=>{
+    jumpTo(Number(el.dataset.index),'done');
+    reviewing=true;
+    render();
+  }
+};
+document.addEventListener('click',event=>{
+  const button=event.target.closest('button[data-action]');
+  if (!button||button.disabled) return;
+  if (button.closest('#panes,#tabs')) pause();
+  actions[button.dataset.action](button);
+});
+document.addEventListener('focusin',event=>{
+  if (playing&&event.target.matches('textarea,input:not([type=range]),select')) pause();
+});
+document.addEventListener('change',event=>{
+  const el=event.target;
+  if (!el.matches('select[data-rule]')) return;
+  pause();
+  const i=Number(el.dataset.rule);
+  state.modes[i]=Number(el.value);
+  state.vehicle=state.modes[2];
+  state.need='帮我把家电配送做成一套线上系统。'+modules.map((m,n)=>m.name+'时'+rule(n)).join('，')+'。';
+  $('need').value=state.need;
+  $('need').dataset.edited='1';
+  $('formError').hidden=true;
+});
+document.addEventListener('input',event=>{
+  const el=event.target;
+  if (el.id==='seek') return seek(Number(el.value));
+  pause();
+  el.removeAttribute('aria-invalid');
+  $('formError').hidden=true;
+  if (el.id==='need') {
+    el.dataset.edited='1';
+    parseNeed(el.value);
+  }
+  if (el.id==='extra') {
+    const status=$('center').querySelector('.sheet .note');
+    status.outerHTML=el.value.trim()?note('收货要求已补全，可以提交订单。','success','check'):note('请补充'+orderField()+'。','warn','alert');
+    if (el.value.trim()) state[fieldKey()]=el.value.trim();
+    if (key==='check') $('primary').textContent=el.value.trim()?'提交订单':'带入客户回复';
+  }
+  if (el.id==='remark') state.remark=el.value;
+  if (el.id==='followNote'&&el.value.trim()) state.note=el.value.trim();
+});
+document.addEventListener('keydown',event=>{
+  if (event.isComposing||event.altKey||event.ctrlKey||event.metaKey) return;
+  if (event.target.id==='need'&& event.key==='Enter'&&!event.shiftKey) {event.preventDefault();applyRules();}
+  if (event.target.matches('textarea,select,input')) return;
+  if (event.code==='Space' && !event.target.closest('button')) {event.preventDefault();toggle();}
+  if (event.key==='ArrowLeft') {event.preventDefault();selectStage(stage-1);}
+  if (event.key==='ArrowRight') {event.preventDefault();selectStage(setup()?0:stage+1);}
+});
+document.addEventListener('fullscreenchange',()=>{
+  $('expand').title=document.fullscreenElement?'退出全屏':'全屏';
+  $('expand').setAttribute('aria-label',$('expand').title);
+});
+$('hideCoach').innerHTML=icon('chevron');
+$('guideToggle').innerHTML=icon('book')+'操作讲解';
+$('previousAction').innerHTML=icon('chevron','back');
+$('nextAction').innerHTML=icon('chevron');
+$('replay').innerHTML=icon('refresh')+'重播';
+$('prev').innerHTML=icon('chevron','back')+'上一步';
+$('next').innerHTML='下一步'+icon('chevron');
+$('expand').innerHTML=icon('scanText');
+$('expand').hidden=!document.fullscreenEnabled;
+$('steps').innerHTML=modules.map((m,i)=>`${i?'<div class="track"><span></span></div>':''}<button data-action="stage" data-index="${i}" class="step"><i></i><span><b>${m.name}</b><small>${m.detail}</small></span></button>`).join('');
+$('seek').max=duration;
+$('totalTime').textContent=formatTime(duration);
+new ResizeObserver(arrange).observe($('coach'));
+function enter() {
+  const entry=['#order','#plan','#dispatch','#transit'].indexOf(location.hash);
+  if (location.hash==='#system') return seek(duration);
+  if (location.hash==='#run') return jumpTo(0,'work',true);
+  if (entry>=0) return jumpTo(entry,'work',true);
+  replay();
+}
+window.addEventListener('hashchange',enter);
+enter();
+</script>
+</body>
+</html>

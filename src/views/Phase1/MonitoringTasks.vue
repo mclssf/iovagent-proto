@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { Icon } from '@packages/icon';
 import { monitoringSkillEnabled, usePhase1 } from '@/pinia/phase1';
+import { useWaste } from '@/pinia/solidWaste';
 import { phaseSkills, dateText } from './catalog';
 import { monitoringRule } from './presentation';
 import { monitoringHours } from './hourlyResults';
@@ -24,10 +25,29 @@ const orderFilter = ref('');
 const config = computed(() => store.config(props.projectId));
 const tasks = computed(() => phaseSkills.filter(skill => config.value.selectedSkills.includes(skill.id)));
 const selected = computed(() => tasks.value.find(skill => skill.id === selectedId.value));
-const orders = computed(() => store.orders.filter(order => order.projectId === props.projectId));
+const waste = useWaste();
+const inPlant = computed(() => !!waste.project && props.projectId === waste.project);
+const orders = computed(() => [...store.orders.filter(order => order.projectId === props.projectId), ...(inPlant.value ? waste.trips : [])]);
 const visible = computed(() => tasks.value.filter(skill => `${skill.name} ${monitoringRule(config.value, skill.id)}`.includes(search.value.trim()) && (status.value === 'all' || monitoringSkillEnabled(config.value, skill.id) === (status.value === 'running'))));
-const results = computed(() => selected.value ? monitoringHours(store, props.projectId, selected.value.id, orderFilter.value) : []);
-const resultCount = (id: P1SkillId) => monitoringHours(store, props.projectId, id).length;
+function hours(id: P1SkillId, order = '') {
+  const base = monitoringHours(store, props.projectId, id, order);
+  if (!inPlant.value || id !== 'p1-parking') return base;
+  const combined = new Map(base.map(h => [h.start,h]));
+  for (const row of waste.parkingHours(order)) {
+    const existing = combined.get(row.start);
+    if (!existing) combined.set(row.start,row);
+    else {
+      existing.details.push(...row.details);
+      existing.eventCount += row.eventCount;
+      existing.monitoredOrders += row.monitoredOrders;
+      existing.highRisk += row.highRisk;
+      existing.lowRisk += row.lowRisk;
+    }
+  }
+  return [...combined.values()].sort((a,b) => b.start-a.start);
+}
+const results = computed(() => selected.value ? hours(selected.value.id, orderFilter.value) : []);
+const resultCount = (id: P1SkillId) => hours(id).length;
 watch([() => props.projectId, () => route.query.taskId], () => { selectedId.value = typeof route.query.taskId === 'string' ? route.query.taskId : ''; orderFilter.value = typeof route.query.orderId === 'string' ? route.query.orderId : ''; }, { immediate: true });
 function toggle(id: P1SkillId) {
   const next = store.config(props.projectId);

@@ -1,7 +1,9 @@
 <script lang="ts" setup>
 import WorkspaceHeadingIcon from '../component/workspaceHeadingIcon.vue';
+import Insights from '../waste/Insights.vue';
+import RiskLibrary from '../insight/RiskLibrary.vue';
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 
 import { Icon } from '@packages/icon';
 
@@ -213,7 +215,13 @@ const platformPois = ref<PlatformPoi[]>([
 
 const store = agentWorkData();
 const router = useRouter();
-const activeFolderId = ref('platformAssets');
+const route = useRoute();
+const activeFolderId = ref(route.query.tab === 'riskPoints' ? 'riskPoints' : store.currentProject.solidWaste ? 'waste' : 'platformAssets');
+const folders = [
+  {id:'platformAssets',label:'平台数据资产'},
+  {id:'waste',label:'倾倒窝点风险洞察'},
+  {id:'riskPoints',label:'风险点知识库'},
+];
 
 const highlightedAssetId = ref<string>('');
 
@@ -453,6 +461,7 @@ async function initPlatformMap() {
     const amap = await loadAMap(['AMap.ToolBar']);
     const sourceCoordinates = platformLines.value.flatMap((line) => [[line.fromLng, line.fromLat], [line.toLng, line.toLat]] as AMapCoordinate[]);
     const convertedCoordinates = await convertGpsCoordinates(amap, sourceCoordinates);
+    if (!platformMapRef.value || platformMapInstance) return;
     platformLines.value.forEach((line, index) => {
       platformLineCoordinates[line.id] = {
         from: convertedCoordinates[index * 2]!,
@@ -486,6 +495,7 @@ function clearPlatformMap() {
 watch(
   () => activeFolderId.value,
   (folderId) => {
+    if (folderId !== 'platformAssets') clearPlatformMap();
     if (folderId === 'platformAssets') {
       nextTick(() => {
         if (!platformMapInstance) initPlatformMap();
@@ -552,7 +562,14 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="flex min-h-0 flex-1">
+    <div class="flex shrink-0 gap-4 overflow-x-auto whitespace-nowrap border-b border-[#e5e7eb] bg-white px-4 text-[13px]">
+      <button v-for="tab in folders.filter(f=>f.id !== 'waste' || store.currentProject.solidWaste)" :key="tab.id"
+        class="border-b-2 py-3" :class="activeFolderId === tab.id ? 'border-slate-900 font-semibold text-slate-950':'border-transparent text-slate-600'"
+        :aria-pressed="activeFolderId === tab.id" @click="activeFolderId = tab.id">{{ tab.label }}</button>
+    </div>
+    <Insights v-if="store.currentProject.solidWaste && activeFolderId === 'waste'" />
+    <RiskLibrary v-else-if="activeFolderId === 'riskPoints'" :key="store.currentProjectId" />
+    <div v-else class="flex min-h-0 flex-1">
 
       <main class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#fcfcfc]">
         <div class="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
@@ -567,7 +584,7 @@ onBeforeUnmount(() => {
                 <h2 class="text-base font-semibold text-slate-900">平台数据资产</h2>
               </div>
               <p class="mt-1 pl-9 text-xs text-slate-500">
-                演示数据：展示业务调用沉淀的车辆、路线与起终点企业
+                车辆、路线与起终点企业
               </p>
             </div>
 

@@ -11,6 +11,8 @@ import { removeToken } from '@/utils/auth';
 import { strokeIconPaths } from '../strokeIconPaths';
 import { agentWorkRouteName, useAgentWorkNav } from '../useAgentWorkNav';
 import { usePhase1 } from '@/pinia/phase1';
+import { useWaste } from '@/pinia/solidWaste';
+import { dateOf } from '../waste/records';
 import { dateText } from '@/views/Phase1/catalog';
 import { badgeToneClass, projectStatusTone } from '../utils';
 
@@ -25,6 +27,11 @@ const monitoring = usePhase1();
 const taskNotices=useProjectTaskNotices();
 const counts = computed(() => {
   const project = store.currentProject;
+  if (project.solidWaste) {
+    const today = dateOf(useWaste().now);
+    const orders = store.currentProjectOrders.filter(o => o.startTime.startsWith(today));
+    return { total: orders.length, risk: orders.filter(o => o.risk !== '无风险').length };
+  }
   if (project.id !== 'MONITOR-EAST') return project;
   const today = dateText(monitoring.now).slice(0, 10);
   const orders = monitoring.orders.filter(o => o.projectId === project.id && dateText(o.createdAt).slice(0, 10) === today);

@@ -45,6 +45,13 @@ import { cleanOutputValue } from '@/views/AgentWork/outputWording';
 import { activeConversationContext, conversationBusy, restoreProjectChats } from '@/views/AgentWork/conversationSegments';
 import { claimLegacyChats, defaultWorkspaceProject, readWorkspace, saveWorkspace, snapshotMessages, workspaceId, workspaceUser } from '@/views/AgentWork/projectWorkspace';
 import shipperMonitorSource from '@/views/AgentWork/shipperMonitorOrders.json';
+import { useWaste } from './solidWaste';
+import { caseId, sampleTimeline } from '@/views/AgentWork/insight/sample';
+import { plantId, periods, dateOf } from '@/views/AgentWork/waste/records';
+import { timeline } from '@/views/AgentWork/waste/risk';
+import { wasteSkills } from '@/views/AgentWork/waste/workflows';
+import { wasteAnswer } from '@/views/AgentWork/waste/answers';
+import { useAgentOpsStore } from './agentOps';
 
 const predictionProjectId = 'PSC-PREDICTION';
 const shipperScenarioProjects: Project[] = [
@@ -1551,6 +1558,7 @@ export const agentWorkData = defineStore('agentWork', {
       const monitoring = usePhase1();
       const tracked = monitoring.orders.filter(order => order.projectId === state.currentProjectId);
       const records = tracked.map(order => monitoringOrder(order, monitoring.anomalies.filter(item => item.orderId === order.id && item.status === 'active').map(item => item.kind), monitoring.events.some(event => event.orderId === order.id && event.assessment?.verdict === 'reasonable')));
+      if (this.currentProject.solidWaste) return [...useWaste().orders, ...records];
       if (state.currentProjectId === monitoringProject.id || state.currentProjectId === state.defaultProjectId) return records;
       return shipperScenarioProjects.some(project => project.id === state.currentProjectId)
         ? [...(state.scenarioOrders[state.currentProjectId] ?? []), ...records]
@@ -1595,6 +1603,17 @@ export const agentWorkData = defineStore('agentWork', {
       return ['overview', 'risk', 'orderEvent', 'externalH5', 'analysisReport'].includes(state.rightPanel) ? state.rightPanel : 'overview';
     },
     timelineEvents(state): TimelineEvent[] {
+      if (this.currentProject.solidWaste && state.selectedOrder.id === caseId) {
+        return sampleTimeline(state.selectedOrder.startTime).filter(e => !state.detailOnlyAbnormal || e.type !== 'normal');
+      }
+      if (this.currentProject.solidWaste) {
+        const waste = useWaste();
+        const trip = waste.byId.get(state.selectedOrder.id);
+        if (trip) {
+          const list = timeline(trip, waste.now, waste.findings.get(trip.id), waste.reviews[trip.id]);
+          return state.detailOnlyAbnormal ? list.filter(e => e.type !== 'normal') : list;
+        }
+      }
       const monitoring = usePhase1();
       if (monitoring.orders.some(order => order.id === state.selectedOrder.id)) {
         const events: TimelineEvent[] = monitoring.events.filter(event => event.orderId === state.selectedOrder.id).flatMap((event, index): TimelineEvent[] => {
@@ -1608,6 +1627,7 @@ export const agentWorkData = defineStore('agentWork', {
       return timelineSeed;
     },
     currentDetailOrder(state): Order {
+      if (this.currentProject.solidWaste) return this.currentProjectOrders.find(o => o.id === state.selectedOrder.id) ?? state.selectedOrder;
       const monitoring = usePhase1();
       const order = monitoring.orders.find(item => item.id === state.selectedOrder.id);
       if (order) return monitoringOrder(order, monitoring.anomalies.filter(item => item.orderId === order.id && item.status === 'active').map(item => item.kind), monitoring.events.some(event => event.orderId === order.id && event.assessment?.verdict === 'reasonable'));
@@ -1914,6 +1934,14 @@ export const agentWorkData = defineStore('agentWork', {
       }
       const home={...initial,...projects.find(p=>p.id===this.defaultProjectId)};
       this.projects=[home,...projects.filter(p=>p.id!==home.id)];
+      if (!saved?.wasteSeeded) {
+        this.projects = this.projects.filter(p => p.id !== plantId);
+        this.projects.splice(1, 0, {
+          ...defaultWorkspaceProject([...skillIds, ...wasteSkills.map(s => s.id)], plantId),
+          solidWaste: true, name: '华东一厂 · 固废外运', status: '已连接', sync: '已同步', keyword: '电厂固废',
+          quickPrompts: ['最近哪儿老有灰罐车停', '昨天短收了多少', '环保平台还有哪些没传上去'],
+        });
+      }
       // Older workspaces saved a snapshot of the full skill catalog. Do not
       // expand projects whose owners selected only a subset.
       if (skillIds.includes(historySkillId)) {
@@ -1940,12 +1968,16 @@ export const agentWorkData = defineStore('agentWork', {
         ...examples.map(c=>({...c,projectId:home.id,messages:cloneChatMessages(c.messages)})),
       ];
       this.currentProjectId=this.projects.find(p=>p.id===saved?.selected)?.id || home.id;
+      if (this.currentProject.solidWaste) {
+        this.ordersDateRangeBeforeScenario = { ...defaultOrdersDateRange };
+        this.enterWasteProject();
+      }
       this.restoreProjectSession();
       this.persistWorkspace();
     },
     persistWorkspace() {
       if(!this.workspaceOwner)return;
-      saveWorkspace(this.workspaceOwner,{defaultId:this.defaultProjectId,selected:this.currentProjectId,lastChat:this.lastChat,
+      saveWorkspace(this.workspaceOwner,{wasteSeeded:true,defaultId:this.defaultProjectId,selected:this.currentProjectId,lastChat:this.lastChat,
         blankDrafts:this.blankDrafts,conversations:this.recentConversations,projects:this.projects.map(({tmsUrl,tmsUser,...p})=>p)});
     },
     persistActiveConversationMessages() {
@@ -2063,11 +2095,17 @@ export const agentWorkData = defineStore('agentWork', {
         this.downloadTask = { scope, status: '已完成', progress: 100 };
       }, 1200);
     },
+    enterWasteProject() {
+      const waste = useWaste();
+      waste.open(this.currentProjectId);
+      this.ordersStartDate = dateOf(periods(waste.now).lastWeek);
+      this.ordersEndDate = dateOf(waste.now);
+    },
     switchProject(p: Project) {
       clearAgentProcessTimers();
       this.persistActiveConversationMessages();
-      const wasScenario = [...shipperScenarioProjects, monitoringProject].some(project => project.id === this.currentProjectId);
-      const isScenario = [...shipperScenarioProjects, monitoringProject].some(project => project.id === p.id);
+      const wasScenario = this.currentProject.solidWaste || [...shipperScenarioProjects, monitoringProject].some(project => project.id === this.currentProjectId);
+      const isScenario = p.solidWaste || [...shipperScenarioProjects, monitoringProject].some(project => project.id === p.id);
       if (isScenario && !wasScenario) this.ordersDateRangeBeforeScenario = { start: this.ordersStartDate, end: this.ordersEndDate };
       if (!isScenario && wasScenario && this.ordersDateRangeBeforeScenario) {
         this.ordersStartDate = this.ordersDateRangeBeforeScenario.start;
@@ -2077,6 +2115,7 @@ export const agentWorkData = defineStore('agentWork', {
       this.workspaceMode = 'project';
       this.currentConversationId = '';
       this.currentProjectId = p.id;
+      if (p.solidWaste) this.enterWasteProject();
       if (p.id === monitoringProject.id) {
         const dates = usePhase1().orders.filter(order => order.projectId === p.id).map(order => dateText(order.createdAt).slice(0, 10)).sort();
         if (dates.length) { this.ordersStartDate = dates[0]!; this.ordersEndDate = dates.at(-1)!; }
@@ -2248,6 +2287,32 @@ export const agentWorkData = defineStore('agentWork', {
       this.ensureConversationStarted(raw);
       const shownInput=/^(?:确认更新|取消更新) UPDATE-/.test(raw)?(raw.startsWith('确认')?'确认更新运单状态':'取消本次状态更新'):raw;
       const next: ChatMessage[] = [...this.agentMessages, { role: 'user', text: shownInput }];
+      if (this.currentProject.solidWaste && !attachments.length) {
+        const context = this.activeChatContext;
+        const answer = wasteAnswer(raw, useWaste(), context[context.length-1]?.wasteQuery);
+        if (answer) {
+          const { message, report } = answer;
+          const id = 'waste-' + message.wasteQuery!.kind;
+          this.agentInput = '';
+          if (!this.currentProject.skillIds?.includes(id) || !useAgentOpsStore().skills.some(s => s.id === id && s.enabled)) {
+            this.agentMessages = [...next, { role: 'agent', text: message.title + '当前不可用，请联系运营确认技能配置。' }];
+            return;
+          }
+          this.startDelayedAgentProcess(next, message, () => {
+            if (!report) return;
+            const tasks = useAgentDailyTasks();
+            const result = this.agentMessages[next.length]!;
+            const existing = tasks.tasks.find(t => t.projectId === this.currentProjectId && t.wasteReport &&
+              !['failed','stopped','stopping'].includes(t.runs[0]?.status) && JSON.stringify(t.wasteReport) === JSON.stringify(report));
+            try {
+              result.dailyTaskId = existing?.id || tasks.saveTask(this.currentProjectId, {
+                trigger: 'once', name: report.name, prompt: raw.trim(), wasteReport: report,
+              }, undefined, { origin:'workbench', conversationId: this.currentConversationId });
+            } catch (error) { result.result += '\n未生成报表：' + (error as Error).message; }
+          });
+          return;
+        }
+      }
       const queryPlates:string[]=[...new Set<string>(String(raw).toUpperCase().match(/[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-Z][A-Z0-9]{5,6}/g)||[])];
       if(!attachments.length && queryPlates.length && /轨迹|定位|位置|在哪/.test(raw) && !/分析.*风险|监听|真实性|规划/.test(raw)) {
         const tracking=/轨迹/.test(raw);

@@ -3,6 +3,9 @@ import WorkspaceHeadingIcon from '../component/workspaceHeadingIcon.vue';
 import { computed } from 'vue';
 import { Icon } from '@packages/icon';
 import { agentWorkData } from '@/pinia/agentWork';
+import { useWaste } from '@/pinia/solidWaste';
+import { dateOf } from '../waste/records';
+import { ElMessage } from 'element-plus';
 import { useAgentDailyTasks } from '@/pinia/agentDailyTasks';
 import { formatTaskTime } from '../dailyTasks';
 import { createTaskResultPackage, downloadTaskResult, excelResult, formatFileSize } from '../ordinaryTasks';
@@ -12,7 +15,20 @@ import { useAgentWorkNav } from '../useAgentWorkNav';
 const work = agentWorkData();
 const tasks = useAgentDailyTasks();
 const { goPage, createDownload } = useAgentWorkNav();
-const files = computed(() => tasks.resultDownloads);
+const files = computed(() => tasks.resultDownloads.filter(item => {
+  if (work.currentProject.solidWaste) return item.projectId === work.currentProjectId;
+  return !work.projects.some(p => p.id === item.projectId && p.solidWaste);
+}));
+function newDownload() {
+  if (!work.currentProject.solidWaste) return createDownload('今日异常运单');
+  const waste = useWaste();
+  const rows = waste.orderSheet(work.currentProjectOrders.filter(o => o.risk !== '无风险' && o.startTime.startsWith(dateOf(waste.now))));
+  if (!rows.length) return ElMessage.info('今日暂无异常运单');
+  const name = '今日异常运单';
+  const taskId = tasks.saveTask(work.currentProjectId, { name, trigger:'once', prompt:'导出今日固废运输异常运单。',
+    wasteReport:{ name,skillId:'operations-logistics-sheet',skillName:'物流表格',sheets:{ 异常运单:rows } } });
+  goPage('dailyTasks',{taskId,scope:'project'});
+}
 function openTask(item: { taskId: string; projectId: string }) {
   if (item.projectId) { const project = work.projects.find(project => project.id === item.projectId); if (project) work.switchProject(project); }
   goPage('dailyTasks', { taskId: item.taskId, scope: item.projectId ? 'project' : 'personal' });
@@ -27,9 +43,9 @@ function downloadLegacy() {
 
 <template>
   <div class="downloads-page">
-    <header class="downloads-header"><div><WorkspaceHeadingIcon :svg="strokeIconPaths.download" :size="16" /><h1>下载</h1></div><button type="button" class="downloads-button" @click="createDownload('今日异常运单')"><Icon :svg="strokeIconPaths.plus" :size="14" />新建下载</button></header>
+    <header class="downloads-header"><div><WorkspaceHeadingIcon :svg="strokeIconPaths.download" :size="16" /><h1>下载</h1></div><button type="button" class="downloads-button" @click="newDownload"><Icon :svg="strokeIconPaths.plus" :size="14" />新建下载</button></header>
     <div class="downloads-content">
-      <section v-if="work.downloadTask" class="downloads-legacy"><div><strong>{{ work.downloadTask.scope }}.zip</strong><p>{{ work.downloadTask.status }} · {{ work.downloadTask.progress }}%</p></div><button type="button" class="downloads-button" :disabled="work.downloadTask.status !== '已完成'" @click="downloadLegacy"><Icon :svg="strokeIconPaths.download" :size="14" />下载文件</button></section>
+      <section v-if="work.downloadTask && !work.currentProject.solidWaste" class="downloads-legacy"><div><strong>{{ work.downloadTask.scope }}.zip</strong><p>{{ work.downloadTask.status }} · {{ work.downloadTask.progress }}%</p></div><button type="button" class="downloads-button" :disabled="work.downloadTask.status !== '已完成'" @click="downloadLegacy"><Icon :svg="strokeIconPaths.download" :size="14" />下载文件</button></section>
       <div v-if="files.length" class="downloads-table-wrapper"><table class="downloads-table"><thead><tr><th>文件名</th><th>任务标题</th><th>执行 / 生成时间</th><th>格式 / 大小</th><th><span class="downloads-sr-only">操作</span></th></tr></thead><tbody><tr v-for="item in files" :key="item.id"><td><div class="downloads-file-name"><Icon :svg="item.file.name.endsWith('.zip') ? strokeIconPaths.folder : strokeIconPaths.fileSpreadsheet" :size="18" /><strong>{{ item.file.name }}</strong></div></td><td><button type="button" class="downloads-task-link" @click="openTask(item)">{{ item.taskTitle }}</button><small>{{ item.projectId ? work.projects.find(project => project.id === item.projectId)?.name : '个人任务' }}</small></td><td>{{ formatTaskTime(item.finishedAt) }}<small>{{ item.runId.slice(-8) }}</small></td><td>{{ item.file.name.split('.').pop()?.toUpperCase() }}<small>{{ formatFileSize(item.file.size ?? 0) }}</small></td><td><button type="button" class="downloads-icon" :title="`下载 ${item.file.name}`" :aria-label="`下载 ${item.file.name}`" @click="downloadTaskResult(item.file)"><Icon :svg="strokeIconPaths.download" :size="17" /></button></td></tr></tbody></table></div>
       <div v-else-if="!work.downloadTask" class="downloads-empty"><Icon :svg="strokeIconPaths.download" :size="28" /><p>暂无下载文件</p></div>
     </div>

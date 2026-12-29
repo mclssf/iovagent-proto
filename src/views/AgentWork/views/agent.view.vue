@@ -1,5 +1,8 @@
 <script lang="ts" setup>
 import WorkspaceHeadingIcon from '../component/workspaceHeadingIcon.vue';
+import { useWaste } from '@/pinia/solidWaste';
+import { useAgentOpsStore } from '@/pinia/agentOps';
+import { wasteSkills } from '../waste/workflows';
 import type { AgentResultLink, ChatMessage, TimelineEvent } from '../interface';
 
 import { storeToRefs } from 'pinia';
@@ -125,7 +128,15 @@ const agentModelOptions: AgentModelOption[] = [
   },
 ];
 
-const newConversationGuides: NewConversationGuide[] = [
+const ops = useAgentOpsStore();
+const newConversationGuides = computed<NewConversationGuide[]>(() => store.currentProject.solidWaste
+  ? wasteSkills.filter(s => store.currentProject.skillIds?.includes(s.id) && ops.skills.some(item => item.id === s.id && item.enabled))
+  : generalGuides);
+function openWasteSite(site: string, order?: string) {
+  Object.assign(useWaste().view, { site, order: order || '', material: '', carrier: '', route: '', state: '', from: '', to: '', scroll: 0 });
+  goPage('knowledgeBase');
+}
+const generalGuides: NewConversationGuide[] = [
   {
     title: '查询车辆',
     description: '实时位置 · 航向 · 速度',
@@ -964,6 +975,10 @@ onBeforeUnmount(() => {
               </div>
               <div v-if="m.result && !m.predictionReport" class="mt-3 whitespace-pre-line rounded-md bg-blue-50 px-3 py-2 text-xs font-medium leading-5 text-blue-700">
                 {{ m.result }}
+              </div>
+              <div v-if="m.wasteActions && m.status === '已完成' && store.currentProject.solidWaste" class="mt-3 flex flex-wrap gap-3 text-xs font-medium text-blue-700">
+                <button v-if="m.wasteActions.site" @click="openWasteSite(m.wasteActions.site,m.wasteActions.order)">查看点位档案</button>
+                <button v-if="m.wasteActions.order" @click="goPage('detail',{orderId:m.wasteActions.order,projectId:store.currentProjectId,from:'agent'})">{{ m.wasteActions.site ? '查看停车轨迹' : '查看运单 ' + m.wasteActions.order }}</button>
               </div>
               <a
                 v-if="m.link"
