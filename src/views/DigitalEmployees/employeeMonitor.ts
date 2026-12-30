@@ -6,6 +6,8 @@ import { useTransportV2 } from '@/pinia/transportV2';
 import { useMonitoringDemo } from '@/views/Dispatch/monitoringDemo';
 import { usePoiDemo } from '@/views/Dispatch/poiDemo';
 import { groupIssues, issueNoticeCards, monitorSnapshot, stages, type MonitorSnapshot } from './dashboard';
+import { demoPrioritySamples, priorityTotals } from './priorityIssues';
+import { defaultReminderSchedule, immediateGroups, reminderSlot, scheduledSummaries } from './notificationRules';
 import { defaults } from './types';
 import { useEmployeeSessions, type EmployeeSession } from './session';
 
@@ -71,66 +73,79 @@ export const useEmployeeMonitor = defineStore('digital-employee-monitor', () => 
 
   function forProject(projectId: string): MonitorSnapshot {
     const session = sessions.projects[projectId]?.tracking;
-    return session?.pausedSnapshot ?? running.value.find(item => item.projectId === projectId)?.snapshot ?? { orders: [], issues: [] };
+    const snapshot = session?.pausedSnapshot ?? running.value.find(item => item.projectId === projectId)?.snapshot;
+    if (!snapshot) return { orders: [], issues: [] };
+    if (!session?.demoIssues?.length) return snapshot;
+    const orders = new Set(snapshot.orders.map(order => order.id));
+    return { orders: snapshot.orders, issues: [...snapshot.issues, ...session.demoIssues.filter(issue => orders.has(issue.orderId))] };
   }
 
-  function demoGroups(snapshot: MonitorSnapshot, session: EmployeeSession) {
-    const high = groupIssues(pendingIssues(snapshot, session)).filter(group => group.high);
-    const featured = (['地址解析高风险', '异常停车', '其他在途异常'] as const).flatMap(category => {
-      const group = high.find(item => item.category === category);
-      return group ? [group] : [];
-    });
-    const located = high.filter(group => group.issues.some(issue => issue.location?.coordinate));
-    return [...new Set([...featured, ...located, ...high])].slice(0, 3);
+  function notifyImmediate(session: EmployeeSession, groups: ReturnType<typeof immediateGroups>, simulated = false) {
+    if (!groups.length) return;
+    const totals = priorityTotals(groups);
+    const orders = [...new Set(groups.flatMap(group => group.orderIds))];
+    sessions.notify(session, `${totals.groups} 组重点异常，涉及 ${totals.orders} 单。`,
+      simulated ? '模拟重点异常' : '监控提醒', orders, undefined, issueNoticeCards(groups), { liveAddress: true });
+  }
+
+  function notifyScheduled(session: EmployeeSession, issues: MonitorSnapshot['issues'], simulated = false) {
+    const scheduled = scheduledSummaries(issues);
+    if (!scheduled.length) return;
+    sessions.notify(session, simulated ? '模拟定时汇总 · 当前全部待处理高风险异常' : '当前全部待处理高风险异常',
+      '定时异常汇总', undefined, undefined, undefined, { scheduled });
   }
 
   function queueDemoAlert(projectId: string) {
     const runningProject = running.value.find(item => item.projectId === projectId);
     if (!runningProject) return '请先启动或恢复跟单员监控。';
-    const { session, snapshot } = runningProject;
+    const { session } = runningProject;
     if (session.demoAlertDueAt) return '重点异常提醒已安排，请稍候。';
-    if (!demoGroups(snapshot, session).length) return '当前范围没有待处理的重点异常。';
+    const config = monitoringConfig(transport.effective(projectId));
+    session.demoIssues = demoPrioritySamples(runningProject.snapshot.orders, poi, config.lateArrival.graceMinutes,
+      profileFor(projectId)?.selectedSkills ?? session.config?.skillIds);
+    const pending = pendingIssues(forProject(projectId), session);
+    if (!immediateGroups(forProject(projectId).issues, pending).length && !scheduledSummaries(pending).length) return '当前范围没有待处理的重点异常。';
     session.demoAlertDueAt = Date.now() + 3000;
     sessions.persist();
     return '';
   }
 
-  watch(running, (entries) => {
-    let changed = false;
-    for (const { session, snapshot } of entries) {
-      const previous = session.seenIssueIds;
-      const ids = new Set(previous ?? []);
-      const fresh = snapshot.issues.filter(issue => !ids.has(issue.id));
-      if (previous && !fresh.length) continue;
-      session.seenIssueIds = [...ids, ...fresh.map(issue => issue.id)];
-      changed = true;
-      if (!previous || session.briefDueAt) continue;
-      const groups = groupIssues(fresh.filter(issue => !session.handled[issue.id]));
-      if (!groups.length) continue;
-      const orders = [...new Set(groups.flatMap(group => group.orderIds))];
-      sessions.notify(session, `新增 ${groups.length} 组在途异常，涉及 ${orders.length} 单。`,
-        '监控提醒', orders, groups.map(group => group.id), issueNoticeCards(groups));
+  watch(() => running.value.map(({ session, snapshot }) => ({
+    session, groups: immediateGroups(snapshot.issues, pendingIssues(snapshot, session)),
+  })), entries => {
+    for (const { session, groups } of entries) {
+      const previous = session.notifiedImmediateKeys ?? [];
+      const keys = (group: typeof groups[number]) => group.category === '地址解析高风险'
+        ? [group.id] : group.issues.map(issue => issue.id);
+      const current = groups.flatMap(keys);
+      const fresh = groups.filter(group => keys(group).some(key => !previous.includes(key)));
+      if (current.length === previous.length && current.every(key => previous.includes(key))) continue;
+      session.notifiedImmediateKeys = current;
+      notifyImmediate(session, fresh);
+      sessions.persist();
     }
-    if (changed) sessions.persist();
   }, { immediate: true });
 
   function tick() {
     const now = Date.now();
-    for (const { session, snapshot } of running.value) {
+    for (const { session, snapshot, projectId } of running.value) {
       if (session.demoAlertDueAt && session.demoAlertDueAt <= now) {
         session.demoAlertDueAt = undefined;
-        const groups = demoGroups(snapshot, session);
-        if (groups.length) {
-          const ids = [...new Set(groups.flatMap(group => group.orderIds))];
-          sessions.notify(session, `请优先核查 ${groups.length} 组重点异常，涉及 ${ids.length} 单。`,
-            '模拟重点异常', ids, groups.map(group => group.id), issueNoticeCards(groups));
-        } else sessions.persist();
+        const current = forProject(projectId);
+        const pending = pendingIssues(current, session);
+        notifyImmediate(session, immediateGroups(current.issues, pending), true);
+        notifyScheduled(session, pending, true);
+        sessions.persist();
+      }
+      const slot = reminderSlot(now, session.reminderSchedule ?? defaultReminderSchedule);
+      if (slot && slot !== session.lastReminderSlot) {
+        session.lastReminderSlot = slot;
+        notifyScheduled(session, pendingIssues(forProject(projectId), session));
+        sessions.persist();
       }
       if (!session.briefDueAt || session.briefDueAt > now) continue;
       session.briefDueAt = undefined;
-      const featured = groupIssues(pendingIssues(snapshot, session))[0];
-      sessions.notify(session, monitorSummary(snapshot, session) + (featured
-        ? `\n请优先关注 ${featured.place}的${featured.category}，涉及 ${featured.orderIds.length} 单。` : ''), '监控简报', featured?.orderIds, featured ? [featured.id] : undefined, featured ? issueNoticeCards([featured]) : undefined);
+      sessions.notify(session, monitorSummary(snapshot, session), '监控简报');
     }
   }
 

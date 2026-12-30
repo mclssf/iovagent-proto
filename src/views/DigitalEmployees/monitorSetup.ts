@@ -2,6 +2,7 @@ import type { P1Config } from '@/views/AgentWork/interface';
 import { phaseSkills, poiMonitorTasks } from '@/views/Phase1/catalog';
 import { p1ConfigError } from '@/views/Phase1/configValidation';
 import type { MonitorRules } from './types';
+import type { ParameterChange } from './monitorParameters';
 
 export interface MonitorSetupDraft {
   mode: 'initialize' | 'edit';
@@ -10,13 +11,20 @@ export interface MonitorSetupDraft {
   config: P1Config;
   poi: { merge: boolean; sync: boolean; radius: number };
   proposal?: Partial<MonitorRules>;
+  requestedParameters?: ParameterChange[];
 }
 
 export const monitoringTasks = [...phaseSkills, ...poiMonitorTasks];
+type TaskId = typeof monitoringTasks[number]['id'];
+const switchOnly = new Set<TaskId>(['p1-highway', 'p1-weather', 'sync']);
 
 export function enabledSetupTasks(draft: MonitorSetupDraft) {
   return monitoringTasks.filter(task => task.id === 'merge' || task.id === 'sync'
     ? draft.poi[task.id] : draft.config.selectedSkills.includes(task.id));
+}
+
+export function parameterSetupTasks(draft: MonitorSetupDraft) {
+  return enabledSetupTasks(draft).filter(task => !switchOnly.has(task.id));
 }
 
 export function validateSetup(draft: MonitorSetupDraft) {

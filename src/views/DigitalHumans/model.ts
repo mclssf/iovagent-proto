@@ -1,6 +1,8 @@
+import type { DataReview, ReportMaterials, WaybillReviewSample } from './reportReview';
+
 export type Kind = 'arrival' | 'risk' | 'shipment';
 type Group = '线路' | '承运商' | '日期';
-export interface Board { id: string; name: string; kind: Kind; days: number; group: Group; chart: '条形图'|'趋势图'|'表格'; searchable?:boolean; downloadable?:boolean }
+export interface Board { id: string; name: string; kind: Kind; days: number; group: Group; chart: '条形图'|'趋势图'|'表格'; searchable?:boolean; downloadable?:boolean; requirement?:string }
 export interface Message { role:'user'|'agent'; text:string }
 export interface Design {
   name: string; projectId: string; projectName: string; company: string; logo: string; color: string;
@@ -8,14 +10,16 @@ export interface Design {
   total: number; risk: number; asOf: string;
 }
 export interface Edition { version: number; at: string; design: Design; reviewedBy?:string; reviewedAt?:string; note?:string; deploymentNote?:string; deploymentUrl?:string }
-export type Stage = '待提交'|'已提交'|'待发布'|'已发布'|'已退回'|'已下线';
+export type Stage = '待提交'|'数据校验'|'校验失败'|'数据缺失'|'已提交'|'待发布'|'已发布'|'已退回'|'已下线';
 export interface ReleaseEvent { at:string; actor:string; action:string; version:number; note:string }
 export interface DigitalHuman {
   id:string; owner:string; cid:string; stage:Stage; draft:Design; working?:Design; messages:Message[];
   candidate?:Edition; published?:Edition; offlineAt?:string; offlineBy?:string; reviewer?:string; feedback?:string; updated:string;
   releases?:Edition[]; submissions?:Edition[]; events?:ReleaseEvent[]; lastVersion?:number;
+  dataReview?:DataReview; reviewSample?:WaybillReviewSample; materials?:ReportMaterials; materialsSeenVersion?:number;
 }
 export const inReview=(stage:Stage)=>stage==='已提交'||stage==='待发布';
+export const canEditDraft=(stage:Stage)=>stage==='待提交'||stage==='校验失败'||stage==='数据缺失';
 export function deploymentAddress(value:string) {
   const input=value.trim();
   if(!/^https?:\/\//i.test(input)||/[\s\\]/.test(input))return '';
@@ -31,7 +35,9 @@ export const hasPreview=(r:DigitalHuman)=>!!r.candidate && inReview(r.stage) &&
 export const versionLabel=(sequence?:number)=>sequence!==undefined&&Number.isSafeInteger(sequence)&&sequence>0 ? `1.${sequence-1}` : '-';
 export const online=(r:DigitalHuman)=>r.offlineAt ? undefined : r.published;
 export const candidateLabel=(r:DigitalHuman)=>r.stage==='已提交'?'待审核':['已发布','已下线'].includes(r.stage)?'—':r.stage;
-export const userStatus=(r:DigitalHuman)=>inReview(r.stage)?'待审核':r.stage==='已退回'?'已退回':r.stage==='已发布'&&online(r)?'已发布':'草稿';
+export const userStatus=(r:DigitalHuman)=>inReview(r.stage)?'待审核':
+  r.stage==='数据校验'||r.stage==='校验失败'||r.stage==='数据缺失'||r.stage==='已退回'?r.stage:
+  r.stage==='已发布'&&online(r)?'已发布':'草稿';
 export function menuEdition(r:DigitalHuman):Edition|undefined {
   return online(r) || (hasPreview(r) ? r.candidate : undefined);
 }
@@ -48,7 +54,7 @@ export function makeBoard(kind:Kind, name:string = templates.find(t=>t.kind===ki
   return {id:uid(),kind,name,days:7,group:'线路',chart:'条形图'};
 }
 export function topics(text:string):Kind[] {
-  const patterns: Record<Kind,RegExp> = {arrival:/准时|晚到|到货|时效|履约/,risk:/偷货|串货|窜货|跨区|风险/,shipment:/发货|发运|出货|发运量/};
+  const patterns: Record<Kind,RegExp> = {arrival:/准时|准点|晚到|到货|时效|履约/,risk:/偷货|串货|窜货|跨区|风险|轨迹|GPS|偏航/i,shipment:/发货|发运|出货|运单(?:量|数|统计)|运输量/};
   return templates.filter(t=>patterns[t.kind].test(text)).map(t=>t.kind);
 }
 function options(text:string,b:Board) {
@@ -65,7 +71,9 @@ function options(text:string,b:Board) {
   else if(/一周|本周/.test(text)) b.days=7;
   else if(/一个月|本月/.test(text)) b.days=30;
 }
-export function interpret(boards:Board[],text:string,focus:string) {
+export function interpret(boards:Board[],text:string,focus:string): {boards:Board[];focus:string;reply:string;changed:boolean} {
+  const replacement=text.match(/^(?:请\s*)?(?:将|把)?(?:报表)?需求(?:调整|改|修改)为[：:\s]*(.+)$/s);
+  if(replacement) return interpret([],replacement[1]!,'');
   const next=copy(boards), kinds=topics(text);
   let selected=next.find(b=>text.includes(b.name)) ?? next.find(b=>b.kind===kinds[0]) ?? next.find(b=>b.id===focus) ?? next.at(-1);
   const result=(reply:string,changed=false)=>({boards:next,focus:selected?.id||'',reply,changed});
@@ -81,15 +89,18 @@ export function interpret(boards:Board[],text:string,focus:string) {
   const targets:Board[]=[];
   if(named){
     const name=named[1]!.trim();let b=next.find(row=>row.name===name);
-    if(!b){b=makeBoard(kinds[0]||'shipment',name);next.push(b);}
+    if(!b){b=makeBoard(kinds[0]||'shipment',name);b.requirement=text;next.push(b);}
     targets.push(b);
   }
   for(const kind of named?[]:kinds){
     let b=next.find(row=>row.kind===kind&&text.includes(row.name)) ?? next.find(row=>row.kind===kind);
-    if(!b){b=makeBoard(kind);next.push(b);}
+    if(!b){
+      b=makeBoard(kind, kind==='risk'&&/轨迹完整率/.test(text)?'轨迹完整率':undefined);
+      b.requirement=text;next.push(b);
+    }
     targets.push(b);
   }
-  if(!targets.length && custom){const name=custom[1]!.trim()+'看板';let b=next.find(row=>row.name===name);if(!b){b=makeBoard('shipment',name);next.push(b);}targets.push(b);}
+  if(!targets.length && custom){const name=custom[1]!.trim()+'看板';let b=next.find(row=>row.name===name);if(!b){b=makeBoard('shipment',name);b.requirement=text;next.push(b);}targets.push(b);}
   if(!targets.length && selected && /搜索|筛选框|导出|下载按钮|承运商|物流公司|线路|日期|按日|按天|折线|趋势|表格|条形|柱状|柱形|近\s*\d|过去|本周|本月/.test(text))targets.push(selected);
   if(!targets.length) return result('可以告诉我要新增哪种看板，或指定已有页面的统计周期、分组和图表类型。');
   if(next.length>12)return {boards,focus,reply:'最多可配置 12 个页面，请先移除不再使用的页面。',changed:false};

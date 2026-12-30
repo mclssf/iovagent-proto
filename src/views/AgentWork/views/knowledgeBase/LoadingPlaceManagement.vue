@@ -31,7 +31,7 @@ const groups = computed(() => [
 ].filter(group => group.records.length));
 const selectedPlaces = computed(() => poi.records.filter(record => selected.value.includes(record.id)));
 const canMerge = computed(() => selectedPlaces.value.length > 1
-  && selectedPlaces.value.every(record => record.type === selectedPlaces.value[0]?.type));
+  && selectedPlaces.value.every(record => !record.risk && record.type === selectedPlaces.value[0]?.type));
 const allSelected = computed(() => filtered.value.length > 0 && filtered.value.every(record => selected.value.includes(record.id)));
 
 function toggleVisible(checked: boolean) {
@@ -80,7 +80,7 @@ function openMerge() {
 }
 
 function merge() {
-  if (!poi.mergePlaces(selected.value, targetId.value)) { error.value = '请选择至少两个同类型地点'; return; }
+  if (!poi.mergePlaces(selected.value, targetId.value)) { error.value = '请选择至少两个同类型且无风险的地点'; return; }
   selected.value = [];
   closeDialog();
   ElMessage.success('地点已合并，关联运单已归入保留地点');
@@ -92,7 +92,7 @@ function openDelete(record: ManagedPlace) {
 }
 
 function deletePlace() {
-  poi.deletePlace(recordId.value);
+  if (!poi.deletePlace(recordId.value)) { error.value = '该地点仍关联运单，请先合并到其他地点。'; return; }
   selected.value = selected.value.filter(id => id !== recordId.value);
   closeDialog();
   ElMessage.success('地点已删除');
@@ -149,7 +149,7 @@ function importPlaces() {
         <span>已选 {{ selectedPlaces.length }} 个地点</span>
         <ElButton size="small" :disabled="!canMerge" @click="openMerge">合并地点</ElButton>
         <button type="button" class="text-action" @click="selected = []">清空选择</button>
-        <span v-if="selectedPlaces.length > 1 && !canMerge" class="muted">请选择同类型地点</span>
+        <span v-if="selectedPlaces.length > 1 && !canMerge" class="muted">请选择同类型且无风险的地点</span>
       </div>
 
       <div v-if="filtered.length" class="table-scroll" tabindex="0" aria-label="地点列表，可横向滚动">
@@ -193,8 +193,8 @@ function importPlaces() {
               <td class="numeric" :class="{ 'missed': counts.get(record.id)?.missed.size }">{{ counts.get(record.id)?.missed.size ?? 0 }}</td>
               <td>
                 <div class="row-actions">
-                  <button type="button" class="text-action" :aria-label="`${record.status === '待确认' ? '确认或调整' : '编辑'}${record.name}`"
-                    @click="openEdit(record)">{{ record.status === '待确认' ? '确认或调整' : '编辑' }}</button>
+                  <button type="button" class="text-action" :aria-label="`位置矫正 ${record.name}`"
+                    @click="openEdit(record)">位置矫正</button>
                   <button type="button" class="text-action danger" :aria-label="`删除${record.name}`" @click="openDelete(record)">删除</button>
                 </div>
               </td>
@@ -210,7 +210,7 @@ function importPlaces() {
       top="12vh" append-to-body destroy-on-close @close="closeDialog">
       <fieldset v-if="dialog === 'merge'" class="dialog-stack">
         <legend>选择保留地点</legend>
-        <p class="muted">保留所选地点的地址、状态、围栏和来源。其他名称并入别名，关联运单去重。任一地点为高风险时，保留高风险标记。</p>
+        <p class="muted">保留所选地点的地址、状态、围栏和来源。其他名称并入别名，关联运单去重。</p>
         <label v-for="record in selectedPlaces" :key="record.id" class="merge-option">
           <input v-model="targetId" type="radio" name="merge-target" :value="record.id" />
           <span><strong>{{ record.name }}</strong><small>{{ record.status }} · {{ record.address || '未填写详细地址' }}</small></span>
@@ -219,7 +219,7 @@ function importPlaces() {
 
       <div v-else-if="dialog === 'delete'" class="dialog-stack">
         <p>删除「{{ editingRecord?.name }}」后，该地点将从知识库和可合并地点中移除。</p>
-        <p v-if="linked" class="muted">已关联的运单与历史监控事件会保留。</p>
+        <p v-if="linked" class="muted">该地点仍关联运单，请先将关联关系转到保留地点。</p>
       </div>
 
       <div v-else class="dialog-stack">

@@ -19,7 +19,7 @@ const assessments = ['parking', 'offline'] as const;
     <label v-for="state in states" :key="state" class="check-row"><input v-model="draft.statusUpdates" type="checkbox" :value="state" />{{ stateNames[state] }}</label>
   </template>
   <template v-else-if="taskId === 'p1-parking' || taskId === 'p1-offline'">
-    <label class="form-row">{{ taskId === 'p1-parking' ? '停车' : '离线' }}时长（分钟）<input v-model.number="draft[taskId === 'p1-parking' ? 'parking' : 'offline'].thresholdMinutes" type="number" min="10" max="4320" step="10" /></label>
+    <label class="form-row">{{ taskId === 'p1-parking' ? '停车' : '离线' }}时长（分钟）<input v-model.number="draft[taskId === 'p1-parking' ? 'parking' : 'offline'].thresholdMinutes" type="number" min="10" max="4320" step="1" /></label>
     <label class="form-row">重复提醒间隔（分钟）<input v-model.number="draft[taskId === 'p1-parking' ? 'parking' : 'offline'].repeatMinutes" type="number" min="1" max="1440" step="1" /></label>
     <div v-for="type in assessments.filter((item) => taskId === `p1-${item}`)" :key="type">
       <label class="check-row"><input v-model="draft.assessments[type].enabled" type="checkbox" />启用 POI 研判</label>
@@ -34,6 +34,7 @@ const assessments = ['parking', 'offline'] as const;
   </template>
   <template v-else-if="taskId === 'p1-deviation'">
     <label class="form-row">偏离半径（米）<input v-model.number="draft.deviation.radiusMeters" type="number" min="100" max="10000" step="100" /></label>
+    <label class="form-row">偏离持续时长（分钟）<input v-model.number="draft.deviation.minimumMinutes" type="number" min="0" max="1440" step="1" placeholder="0" /></label>
     <label class="form-row">重复提醒间隔（分钟）<input v-model.number="draft.deviation.repeatMinutes" type="number" min="1" max="1440" step="1" /></label>
   </template>
   <template v-else-if="taskId === 'p1-late'">

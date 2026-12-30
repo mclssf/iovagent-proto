@@ -10,9 +10,9 @@ type PoiStore = ReturnType<typeof usePoiDemo>;
 
 export function loadingPlaceStats(poi: PoiStore) {
   const stats = new Map<string, { waybills: Set<string>; departed: Set<string>; missed: Set<string> }>();
-  for (const dispatch of allDispatches) {
+  for (const dispatch of [...allDispatches, ...poi.sampleDispatches]) {
     const stops = new Map(dispatch.stops.map(stop => [stop.id, stop]));
-    const departures = new Set(dispatch.events.filter(event => event.kind === 'fence'
+    const departures = new Set([...dispatch.events, ...poi.effectivePoiEvents(dispatch)].filter(event => event.kind === 'fence'
       && event.title === '装货点驶离围栏').map(event => event.place));
     for (const waybill of dispatch.waybills) {
       const pickup = stops.get(waybill.pickupId);
@@ -121,7 +121,7 @@ export async function readPlaceFile(file: File): Promise<PlaceImportResult> {
     }
     const point: PlaceFields = {
       name, aliases: uniqueAliases(name, get('别名').split(/[；;、\n]/)), address: get('详细地址'),
-      type, status, risk, fence, source, coordinate, mapCoordinate: Boolean(coordinate), fencePath,
+      type, status, risk: status === '待确认' ? risk : undefined, fence, source, coordinate, mapCoordinate: Boolean(coordinate), fencePath,
     };
     const message = validatePlace(point);
     if (message) return error(message);

@@ -136,6 +136,14 @@ export function upsertSensitiveArea(input: NewAreaInput): { area: SensitiveArea;
   return { area, created: true };
 }
 
+upsertSensitiveArea({
+  name: '平度工业园临停区',
+  lat: 36.5573,
+  lng: 120.1568,
+  radiusM: 200,
+  stayThresholdMin: 0,
+});
+
 export interface BatchUpsertResult {
   created: number;
   updated: number;

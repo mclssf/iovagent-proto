@@ -21,9 +21,15 @@ try {
   assert.equal(config.offline.thresholdMinutes, 30);
   assert.equal(config.lateDeparture.graceMinutes, 60);
   assert.deepEqual(config.passageChecks, { origin: true, destination: true });
-  config.parking.thresholdMinutes = 15;
+  config.parking.thresholdMinutes = 9;
   assert.equal(phase.saveConfig('P001', config, config.version), false);
-  assert.match(phase.error, /按10分钟递增/);
+  assert.match(phase.error, /10—4320分钟/);
+  config.parking.thresholdMinutes = 48;
+  assert.equal(phase.saveConfig('P001', config, config.version), true);
+  assert.equal(phase.config('P001').parking.thresholdMinutes, 48);
+  config = phase.config('P001');
+  config.parking.thresholdMinutes = 30;
+  assert.equal(phase.saveConfig('P001', config, config.version), true);
   config = phase.config('P001');
   config.selectedSkills = config.selectedSkills.filter((id) => id !== 'p1-weather');
   assert(phase.saveConfig('P001', config, config.version));

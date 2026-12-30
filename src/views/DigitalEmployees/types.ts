@@ -1,8 +1,31 @@
+import type { StopForecast, TimingStage } from './etaWarnings';
+import type { P1PoiEvidence } from '@/views/AgentWork/interface';
 import type { Coordinate } from '@/views/Dispatch/dispatchDemo';
 import type { ScenarioStatus } from '@/views/Dispatch/dispatchScenarios';
 
-export const categories = ['地址解析高风险', '异常停车', '超时停车风险', '装货地超时', '卸货地超时', '其他在途异常'] as const;
+export const categories = ['地址解析高风险', '敏感点异常', '异常停车', '超时停车风险', '装货地超时', '卸货地超时', '其他在途异常'] as const;
 export type Category = typeof categories[number];
+export const priorityTypes = ['敏感点异常', '晚发晚到', '未经过起终点', '恶劣天气', '在途离线', '超时停车', '线路偏离'] as const;
+export type PriorityType = typeof priorityTypes[number];
+
+export interface IssueEvidence {
+  at?: string;
+  eta?: string;
+  minutes?: number;
+  distanceMeters?: number;
+  nearby?: P1PoiEvidence['pois'];
+  passedPoints?: Coordinate[];
+  late?: {
+    kind: 'lateDeparture' | 'lateArrival';
+    plannedAt: number;
+    enteredAt?: number;
+    thresholdAt: number;
+    thresholdPoint?: Coordinate;
+  };
+}
+
+export type IssueAction = 'confirm' | 'confirm-position' | 'rules' | 'sensitive' | 'delete-sensitive' | 'ignore' | 'correct' | 'fence' | 'duration' | 'filter';
+
 export type Resolution = '已处理' | '已忽略';
 
 export interface MonitorRules {
@@ -20,7 +43,9 @@ export interface MonitoredOrder {
   plate: string;
   status: ScenarioStatus;
   dispatchId?: string;
+  forecasts?: Partial<Record<TimingStage, StopForecast>>;
   driver?: string;
+  carrier?: string;
 }
 
 export interface IssueLocation {
@@ -49,6 +74,8 @@ export interface MonitorIssue {
   location?: IssueLocation;
   driverPlate?: string;
   typeLabel?: string;
+  priority?: PriorityType;
+  evidence?: IssueEvidence;
 }
 
 export interface IssueGroup {
@@ -65,6 +92,9 @@ export interface IssueNoticeCardData {
   id: string;
   category: Category;
   riskType: string;
+  priority?: PriorityType;
+  detail?: string;
+  etaByOrder?: Record<string, string>;
   place: string;
   high: boolean;
   description: string;
@@ -72,11 +102,8 @@ export interface IssueNoticeCardData {
   location?: IssueLocationCard;
 }
 
-export const issueActionLabel = (category: Category) => category === '地址解析高风险' ? '位置矫正'
-  : category === '异常停车' || category === '超时停车风险' ? '添加敏感点' : '联系司机';
-
 export interface Intent {
-  kind: 'configure' | 'batch' | 'inspect' | 'summary' | 'help';
+  kind: 'configure' | 'panel' | 'batch' | 'inspect' | 'summary' | 'help';
   rules?: Partial<MonitorRules>;
   category?: Category;
   place?: string;

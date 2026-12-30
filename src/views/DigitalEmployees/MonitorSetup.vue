@@ -5,16 +5,16 @@ import { strokeIconPaths } from '@/views/AgentWork/strokeIconPaths';
 import MonitorTaskFields from '@/views/Phase1/MonitorTaskFields.vue';
 import { phaseSkills } from '@/views/Phase1/catalog';
 import { stageLabels } from '@/views/Phase1/ruleLanguage';
-import { enabledSetupTasks, monitoringTasks, type MonitorSetupDraft } from './monitorSetup';
+import { enabledSetupTasks, monitoringTasks, parameterSetupTasks, type MonitorSetupDraft } from './monitorSetup';
 
 const props = defineProps<{ draft: MonitorSetupDraft; busy: boolean; error: string }>();
 const emit = defineEmits<{ next: []; back: []; cancel: []; save: [] }>();
 const selected = computed(() => enabledSetupTasks(props.draft));
-const phaseTasks = computed(() => phaseSkills.filter(task => props.draft.config.selectedSkills.includes(task.id)));
+const parameterTasks = computed(() => parameterSetupTasks(props.draft));
 const openTasks = ref<string[]>([]);
 watch(() => props.draft.step, step => {
-  if (step === 'parameters' && !openTasks.value.some(id => selected.value.some(task => task.id === id))) {
-    openTasks.value = selected.value.length ? [selected.value[0].id] : [];
+  if (step === 'parameters' && !openTasks.value.some(id => parameterTasks.value.some(task => task.id === id))) {
+    openTasks.value = parameterTasks.value.length ? [parameterTasks.value[0].id] : [];
   }
 }, { immediate: true });
 
@@ -62,20 +62,24 @@ function toggleSection(id: string) {
     </template>
     <template v-else>
       <div class="setup-heading">
-        <h2>配置所选检查项</h2>
-        <button type="button" class="text-action" @click="openTasks = openTasks.length === selected.length ? [] : selected.map(task => task.id)">
-          {{ openTasks.length === selected.length ? '收起全部' : '展开全部' }}
+        <h2>在途监控参数配置</h2>
+        <button v-if="parameterTasks.length > 1" type="button" class="text-action"
+          @click="openTasks = openTasks.length === parameterTasks.length ? [] : parameterTasks.map(task => task.id)">
+          {{ openTasks.length === parameterTasks.length ? '收起全部' : '展开全部' }}
         </button>
       </div>
       <label class="scope-field">监控范围
         <select v-model="draft.scope"><option value="all">全部运单</option><option value="open">未完成运单</option></select>
       </label>
-      <section v-for="task in phaseTasks" :key="task.id" class="task-params">
+      <section v-for="task in parameterTasks" :key="task.id" class="task-params">
         <button type="button" :aria-expanded="openTasks.includes(task.id)" @click="toggleSection(task.id)">
           {{ task.name }}<Icon :svg="strokeIconPaths.chevron" :size="14" :svg-class="openTasks.includes(task.id) ? 'rotate-90' : ''" />
         </button>
         <div v-if="openTasks.includes(task.id)" class="params-body">
-          <MonitorTaskFields :draft="draft.config" :task-id="task.id" />
+          <label v-if="task.id === 'merge'" class="scope-field">合并距离（米）
+            <input v-model.number="draft.poi.radius" type="number" min="1" max="10000" />
+          </label>
+          <MonitorTaskFields v-else-if="task.id !== 'sync'" :draft="draft.config" :task-id="task.id" />
           <fieldset v-if="task.id === 'p1-late' && draft.config.stageRules" class="stage-settings">
             <legend>节点与阶段超时</legend>
             <div v-for="[key, label] in stageLabels" :key="key" class="stage-setting">
@@ -86,23 +90,12 @@ function toggleSection(id: string) {
           </fieldset>
         </div>
       </section>
-      <section v-for="task in selected.filter(item => item.id === 'merge' || item.id === 'sync')" :key="task.id" class="task-params">
-        <button type="button" :aria-expanded="openTasks.includes(task.id)" @click="toggleSection(task.id)">
-          {{ task.name }}<Icon :svg="strokeIconPaths.chevron" :size="14" :svg-class="openTasks.includes(task.id) ? 'rotate-90' : ''" />
-        </button>
-        <div v-if="openTasks.includes(task.id)" class="params-body">
-          <label v-if="task.id === 'merge'" class="scope-field">合并距离（米）
-            <input v-model.number="draft.poi.radius" type="number" min="1" max="10000" />
-          </label>
-          <p v-else>启动客户系统 POI 同步任务。可在「做任务 → 在途监听」里执行模拟同步。</p>
-        </div>
-      </section>
     </template>
     <p v-if="error" class="setup-error" role="alert">{{ error }}</p>
     <footer class="setup-footer">
       <span>{{ selected.length }} / {{ monitoringTasks.length }} 项已选</span>
       <button type="button" class="secondary" @click="emit('cancel')">取消</button>
-      <button v-if="draft.step === 'parameters'" type="button" class="secondary" @click="emit('back')">上一步</button>
+      <button v-if="draft.step === 'parameters'" type="button" class="secondary" @click="emit('back')">{{ draft.mode === 'initialize' ? '上一步' : '更改检查项' }}</button>
       <button type="submit" class="submit" :disabled="busy || !selected.length">
         {{ draft.step === 'skills' ? '下一步：配置参数' : draft.mode === 'initialize' ? '确认并开始监控' : '保存规则' }}
       </button>

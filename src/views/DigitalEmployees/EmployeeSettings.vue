@@ -7,22 +7,28 @@ import type { ProjectSkill } from '@/views/AgentWork/projectSkillCatalog';
 import EmployeeAvatar from './EmployeeAvatar.vue';
 import { employeeChannels, type EmployeeConfig, type EmployeeRole } from './catalog';
 
+import { validReminderSchedule, type ReminderSchedule } from './notificationRules';
+
 const props = defineProps<{
   role: EmployeeRole;
   name: string;
   status: string;
   config: EmployeeConfig;
   skills: ProjectSkill[];
+  schedule: ReminderSchedule;
 }>();
-const emit = defineEmits<{ close: []; save: [config: EmployeeConfig]; toggle: []; demo: [] }>();
+const emit = defineEmits<{ close: []; save: [config: EmployeeConfig, schedule: ReminderSchedule]; toggle: []; demo: [] }>();
 
 const nav = [
   { id: 'basic', name: '基础配置', icon: strokeIconPaths.edit },
   { id: 'skills', name: '选择技能', icon: strokeIconPaths.zap },
+  { id: 'reminders', name: '提醒设置', icon: strokeIconPaths.bellRing },
   { id: 'channels', name: '通道配置', icon: strokeIconPaths.messages },
 ] as const;
 const current = ref<(typeof nav)[number]['id']>('basic');
-const draft = reactive({ prompt: props.config.prompt, skillIds: [...props.config.skillIds], channels: [...props.config.channels] });
+const draft = reactive({ prompt: props.config.prompt, skillIds: [...props.config.skillIds] });
+const schedule = reactive({ ...props.schedule });
+const scheduleValid = computed(() => validReminderSchedule(schedule));
 const selectedCount = computed(() => props.skills.filter(skill => draft.skillIds.includes(skill.id)).length);
 const paused = computed(() => props.status === '已暂停');
 const channels = [
@@ -37,7 +43,11 @@ function save() {
     current.value = 'basic';
     return;
   }
-  emit('save', { prompt: draft.prompt.trim(), skillIds: [...draft.skillIds], channels: [...draft.channels] });
+  if (!scheduleValid.value) {
+    current.value = 'reminders';
+    return;
+  }
+  emit('save', { prompt: draft.prompt.trim(), skillIds: [...draft.skillIds], channels: [] }, { ...schedule });
 }
 </script>
 
@@ -76,13 +86,22 @@ function save() {
           </label>
         </div>
       </section>
+      <section v-else-if="current === 'reminders'" class="settings-pane">
+        <p class="channel-note">汇总待处理的高风险停车、离线和线路偏离。按北京时间执行。</p>
+        <div class="schedule-inputs">
+          <label>开始时间<input v-model="schedule.start" type="time" required /></label>
+          <label>结束时间<input v-model="schedule.end" type="time" required /></label>
+          <label>频率（分钟）<input v-model.number="schedule.intervalMinutes" type="number" min="1" max="1440" required /></label>
+        </div>
+        <p v-if="!scheduleValid" role="alert" class="channel-note">结束时间应不早于开始时间，频率须为 1–1440 分钟的整数。</p>
+      </section>
       <section v-else class="settings-pane">
-        <p class="channel-note">选择希望接收通知的通道。演示消息在当前页面中展示。</p>
+        <p class="channel-note">敬请期待</p>
         <div class="channel-options">
           <label v-for="channel in channels" :key="channel.name">
             <span class="channel-icon"><Icon :svg="channel.icon" :size="18" /></span>
             <span><strong>{{ channel.name }}</strong><small>{{ channel.detail }}</small></span>
-            <input v-model="draft.channels" type="checkbox" :value="channel.name" :aria-label="channel.name" />
+            <input type="checkbox" disabled :aria-label="channel.name" />
           </label>
         </div>
       </section>
@@ -127,6 +146,10 @@ textarea { display: block; width: 100%; max-height: 220px; resize: vertical; bac
 .skills-options input, .channel-options input { accent-color: #216761; margin-top: 2px; flex: none; }
 .skills-options strong, .channel-options strong { display: block; font-size: 12px; font-weight: 650; line-height: 1.35; }
 .skills-options span, .channel-options small { display: block; margin-top: 3px; color: #566e7c; font-size: 11px; line-height: 1.5; }
+.schedule-inputs { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.schedule-inputs label { display: grid; gap: 5px; font-size: 12px; }
+.schedule-inputs input { border: 1px solid #dce7eb; padding: 5px; border-radius: 5px; }
+.channel-options label { cursor: default; opacity: .65; }
 .channel-note { color: #546c7b; font-size: 12px; margin-bottom: 10px; }
 .channel-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 .channel-options label { align-items: center; }

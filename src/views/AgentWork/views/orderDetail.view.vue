@@ -21,6 +21,7 @@ import ScenarioTransportDetail from '@/views/Dispatch/ScenarioTransportDetail.vu
 import { useMonitoringDemo } from '@/views/Dispatch/monitoringDemo';
 import '@/views/Dispatch/dispatch.css';
 import TransportEventList from '@/views/Dispatch/TransportEventList.vue';
+import { getWaybillExtensionValues } from '@/views/Dispatch/waybillExtensions';
 
 const store = agentWorkData();
 const demo = useMonitoringDemo();
@@ -50,6 +51,7 @@ const dispatchEvents = computed<DispatchEvent[]>(() => {
   if (!dispatchWaybill.value || !pickup.value || !delivery.value) return [];
   return demo.eventsForWaybill(primaryDispatch, pickup.value.id, delivery.value.id);
 });
+const extensionValues = computed(() => dispatchWaybill.value ? getWaybillExtensionValues(primaryDispatch, dispatchWaybill.value, dispatchEvents.value) : {});
 const resolvedDispatchEvents = computed(() => dispatchEvents.value.map(event => event.kind === 'highway' && tollNames.value[event.id] ? { ...event, place: tollNames.value[event.id]!, detail: `${event.title} · ${tollNames.value[event.id]}` } : event));
 const waybillRoute = computed(() => dispatchWaybill.value ? `${pickup.value?.name ?? '—'} → ${delivery.value?.name ?? '—'}` : currentOrder.value.route);
 const waybillTags = computed(() => dispatchWaybill.value ? [demo.statusForWaybill(primaryDispatch, dispatchWaybill.value.pickupId, dispatchWaybill.value.deliveryId), demo.riskForWaybill(primaryDispatch, dispatchWaybill.value.pickupId, dispatchWaybill.value.deliveryId)] : [currentOrder.value.status, currentOrder.value.risk]);
@@ -559,7 +561,7 @@ onBeforeUnmount(() => {
         <div v-else class="dispatch-map-legend" aria-label="地图图例"><span><i class="planned-route"></i>高德规划路线</span><span><i class="vehicle-a"></i>实际轨迹</span><span v-if="currentOrder.id === 'WB20260509001'"><i class="event-deviation"></i>轨迹偏移超过 500 米</span><span><i class="gap"></i>轨迹风险段</span><span><i class="event-highway"></i>停车与车辆事件</span><label><input v-model="showWatermark" type="checkbox" />显示水印</label></div>
       </div>
       <div class="flex h-full flex-col overflow-hidden rounded-md border border-[#deded9] bg-white">
-        <TransportEventList :events="eventList" :document-id="dispatchWaybill ? dispatchId : undefined" :stops="waybillStops" @select="selectTransportEvent" />
+        <TransportEventList :key="dispatchWaybill?.id ?? currentOrder.id" :events="eventList" :waybill-detail="Boolean(dispatchWaybill)" :document-id="dispatchWaybill ? dispatchId : undefined" :stops="waybillStops" :extension-values="extensionValues" @select="selectTransportEvent" />
       </div>
     </div>
   </div>

@@ -543,7 +543,7 @@ export interface P1Config {
  assessments:{parking:P1AssessmentConfig;offline:P1AssessmentConfig};
  resumeSettings?:{statusUpdates?:Exclude<P1State,'pending'>[];lateDeparture?:boolean;lateArrival?:boolean};
  version:number; selectedSkills:P1SkillId[];weather:{enabled:boolean};
- deviation:{enabled:boolean;radiusMeters:number;repeatMinutes:number};
+ deviation:{enabled:boolean;radiusMeters:number;repeatMinutes:number;minimumMinutes?:number};
  offline:{enabled:boolean;thresholdMinutes:number;repeatMinutes:number};
  parking:{enabled:boolean;thresholdMinutes:number;repeatMinutes:number;transferDetection?:{enabled:boolean;distanceMeters:number;overlapMinutes:number}};
  fenceTargets:('origin'|'destination')[];

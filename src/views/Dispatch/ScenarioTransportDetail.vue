@@ -12,13 +12,14 @@ import { poiLabel, usePoiDemo } from './poiDemo';
 import PoiRoute from './PoiRoute.vue';
 import TransportEventList from './TransportEventList.vue';
 import { useMonitoringDemo } from './monitoringDemo';
+import { getWaybillExtensionValues } from './waybillExtensions';
 
 const props = defineProps<{ dispatch: DispatchScenario; waybill?: ScenarioWaybill }>();
 const route = useRoute();
 const router = useRouter();
 const demo = useMonitoringDemo();
 function eventVisual(event: DispatchEvent) {
-  const icons: Record<DispatchEvent['kind'], [string, string]> = { station: ['站', '#1765a3'], fence: ['栏', '#0b8b78'], parking: ['停', '#b45309'], transfer: ['换', '#d97706'], highway: ['高', '#42526b'], gap: ['缺', '#b45309'], deviation: ['偏', '#c43434'] };
+  const icons: Record<DispatchEvent['kind'], [string, string]> = { station: ['站', '#1765a3'], fence: ['栏', '#0b8b78'], parking: ['停', '#b45309'], transfer: ['换', '#d97706'], highway: ['高', '#42526b'], gap: ['缺', '#b45309'], deviation: ['偏', '#c43434'], late: ['时', '#c43434'] };
   return icons[event.kind];
 }
 const mapRef = ref<HTMLDivElement | null>(null);
@@ -54,6 +55,11 @@ const currentVehicle = computed(() => {
 const visibleEvents = computed<DispatchEvent[]>(() => sortDispatchEventsByStart<DispatchEvent>(props.waybill
   ? demo.eventsForWaybill(props.dispatch, props.waybill.pickupId, props.waybill.deliveryId)
   : props.dispatch.events));
+const extensionValues = computed(() => {
+  if (!props.waybill) return undefined;
+  const source = demo.dispatches.find(dispatch => dispatch.id === props.dispatch.id) ?? props.dispatch;
+  return getWaybillExtensionValues(source, props.waybill, visibleEvents.value);
+});
 const trackStart = computed(() => demo.trackStartFor(props.dispatch, props.waybill?.pickupId, props.waybill?.deliveryId));
 const visibleWaybills = computed(() => props.dispatch.waybills.filter(item => `${item.id}${stopForWaybill(props.dispatch, item.pickupId)?.name}${stopForWaybill(props.dispatch, item.deliveryId)?.name}`.toLowerCase().includes(search.value.trim().toLowerCase())));
 const routeLabel = computed(() => props.waybill
@@ -119,7 +125,7 @@ async function renderMap() {
       if (event) eventPositions.set(event.id, position);
       const point = points[index]!;
       const completed = Boolean(event);
-      const marker = new amap.Marker({ position, anchor: 'center', content: dispatchMarkerContent(stop.role === '提货' ? '提' : '卸', point.risk === '高风险' ? '#b91c1c' : point.risk === '低风险' ? '#a16207' : completed ? stop.role === '提货' ? '#1765a3' : '#0b8b78' : '#94a3b8'), title: `${poiLabel(point)} · ${completed ? '已完成' : '未完成'}` });
+      const marker = new amap.Marker({ position, anchor: 'center', content: dispatchMarkerContent(stop.role === '提货' ? '提' : '卸', point.risk === '高风险' ? '#b91c1c' : props.waybill && point.risk === '低风险' ? '#a16207' : completed ? stop.role === '提货' ? '#1765a3' : '#0b8b78' : '#94a3b8'), title: `${poiLabel(point)} · ${completed ? '已完成' : '未完成'}` });
       marker.on('click', () => new amap.InfoWindow({ content: dispatchInfoContent(poiLabel(point), fenceMapRows(visibleEvents.value, stop.name, stop.role === '提货' ? props.dispatch.plannedStart : props.dispatch.plannedEnd, props.dispatch.plate)), offset: new amap.Pixel(0, -35) }).open(map!, position));
       map!.add(marker);
       stationMarkers.push(marker);
@@ -212,7 +218,7 @@ async function renderMap() {
     routeSummary.value = map ? '道路规划暂不可用' : '';
   }
 }
-watch(() => [props.dispatch.id, props.waybill?.id, props.dispatch.events.length, props.dispatch.status, routeStops.value.map(stop => poi.edits[`${props.dispatch.id}:${stop.id}`])], renderMap);
+watch(() => [props.dispatch.id, props.waybill?.id, props.dispatch.events.length, props.dispatch.status, routeStops.value.map(stop => { const point = poi.resolve(props.dispatch.id, stop); return [point.coordinate, point.name, point.risk]; })], renderMap);
 watch([showStations, showRisks], applyLayers);
 onMounted(renderMap);
 onBeforeUnmount(() => { mapRevision++; map?.destroy(); map = null; });
@@ -232,8 +238,8 @@ onBeforeUnmount(() => { mapRevision++; map?.destroy(); map = null; });
         <div class="dispatch-map-legend"><span><i class="planned-route"></i>规划路线</span><template v-if="dispatch.status !== '待开始'"><span v-for="(plate, index) in dispatch.plate.split('、')" :key="plate"><i :class="index ? 'vehicle-b' : 'vehicle-a'"></i>{{ plate }} 实际轨迹</span></template><span><i class="station-done"></i>已完成装卸</span><span><i class="station-pending"></i>未完成装卸</span><label><input v-model="showStations" type="checkbox" />装卸货站点</label><label v-if="visibleEvents.some(event => event.kind !== 'station')"><input v-model="showRisks" type="checkbox" />运输事件</label><label><input v-model="showWatermark" type="checkbox" />显示水印</label></div>
       </section>
       <section class="dispatch-events-panel">
-        <nav class="dispatch-event-tabs"><button data-review-events :class="{ active: activeTab === 'events' }" @click="activeTab = 'events'">运输事件</button><button v-if="!waybill" :class="{ active: activeTab === 'waybills' }" @click="activeTab = 'waybills'">关联运单 <span>{{ dispatch.waybills.length }}</span></button></nav>
-        <TransportEventList v-if="activeTab === 'events'" :events="eventList" :document-id="dispatch.id" :stops="routeStops" @select="id => { const event = visibleEvents.find(item => item.id === id); if (event) focusEvent(event); }" />
+        <nav v-if="!waybill" class="dispatch-event-tabs"><button data-review-events :class="{ active: activeTab === 'events' }" @click="activeTab = 'events'">运输事件</button><button :class="{ active: activeTab === 'waybills' }" @click="activeTab = 'waybills'">关联运单 <span>{{ dispatch.waybills.length }}</span></button></nav>
+        <TransportEventList v-if="waybill || activeTab === 'events'" :key="waybill?.id ?? dispatch.id" :events="eventList" :waybill-detail="Boolean(waybill)" :document-id="dispatch.id" :stops="routeStops" :extension-values="extensionValues" @select="id => { const event = visibleEvents.find(item => item.id === id); if (event) focusEvent(event); }" />
         <div v-else-if="activeTab === 'waybills'" class="dispatch-waybill-tab"><div class="dispatch-waybill-search"><span>共 {{ visibleWaybills.length }} 条运单</span><input v-model="search" aria-label="搜索运单或地点" placeholder="搜索单号 / 提货地 / 卸货地" /></div><div class="dispatch-waybill-list"><article v-for="item in visibleWaybills" :key="item.id" class="dispatch-waybill-item"><div class="dispatch-waybill-item-main"><div><div class="dispatch-waybill-item-head"><strong>{{ item.id }}</strong><span class="dispatch-tag muted">{{ item.status }}</span></div><div class="dispatch-waybill-route"><PoiRoute :document-id="dispatch.id" :stops="dispatch.stops.filter(stop => [item.pickupId, item.deliveryId].includes(stop.id))" /></div></div><div class="dispatch-waybill-actions"><button @click="openWaybill(item.id)">查看运单</button></div></div></article></div></div>
       </section>
     </div>

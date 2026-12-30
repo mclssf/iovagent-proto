@@ -52,6 +52,22 @@
 .dh-first {padding:32px 12px}.dh-first h3 {font-size:17px}.dh-first p {max-width:34em;margin:0;color:#52615a;line-height:1.75;text-wrap:pretty}
 .dh-status {display:inline-flex;white-space:nowrap;align-items:center;padding:2px 7px;border-radius:4px;background:#f1f3f1;color:#52615a;font-size:12px}
 .dh-status[data-state="待审核"],.dh-status[data-state="已退回"] {background:#fff3de;color:#88520c}.dh-status[data-state="已发布"] {background:#e6f3eb;color:#216442}
+.dh-status[data-state="数据校验"] {background:#e9f2fb;color:#235c82}
+.dh-status[data-state="数据缺失"] {background:#fff3de;color:#88520c}
+.dh-status[data-state="校验失败"] {background:#faeae8;color:#983f35}
+.dh-data-progress,.dh-material-downloads {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.dh-design-compose>.dh-sample-tools {display:flex;justify-content:flex-start;flex-wrap:wrap;gap:6px;padding-bottom:6px}
+.dh-sample-tools .dh-btn {flex:none}
+.dh-library-actions {display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px}
+.dh-review-entry:has(>.review-marker) {padding-right:48px;border-radius:5px}
+.dh-review-demos .dh-muted {margin:4px 0 10px}
+.dh-review-demos button[aria-pressed=true] {border-color:#78aaa0;background:#edf8f5}
+.dh-review-samples {display:grid;gap:8px}
+.dh-review-samples button {display:grid;gap:4px;padding:9px 11px;text-align:left;border:1px solid #d9e4df;border-radius:6px;background:white}
+.dh-review-samples button:hover,.dh-review-samples button:focus-visible {border-color:#78aaa0;background:#f2f8f6}
+.dh-review-samples button span {font-size:12px;color:#52645b}
+.dh-access-form .dh-submit-simulation {display:flex;align-items:center;gap:7px}
+.dh-access-form .dh-submit-simulation input {width:auto;min-height:auto;padding:0;accent-color:var(--dh-accent)}
 .dh-editor {min-height:0;flex:1;display:grid;grid-template-columns:clamp(300px,28%,396px) minmax(0,1fr)}.dh-editor.dh-expanded{grid-template-columns:minmax(0,1fr)}.dh-design {display:flex;min-width:0;min-height:0;flex-direction:column;border-right:1px solid #e1e5e1}
 .dh-section-head,.dh-editor-foot,.dh-dialog-actions,.dh-review-tools {display:flex;align-items:center;gap:8px}.dh-section-head {justify-content:space-between;padding:16px 20px;border-bottom:1px solid #eceeeb}
 .dh-design-log {overflow:auto;flex:1;min-height:80px;padding:16px 20px;display:flex;flex-direction:column;align-items:flex-start;gap:12px}

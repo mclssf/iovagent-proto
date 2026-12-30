@@ -6,6 +6,7 @@ import vue from '@vitejs/plugin-vue';
 import ElementPlus from 'unplugin-element-plus/vite';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { createDigitalEmployeeHandler } from './src/server/digitalEmployeeModel.mjs';
+import { createReportFieldSqlHandler } from './src/server/reportFieldSqlModel.mjs';
 
 function createAmapConfigScript(env: Record<string, string>) {
   return `window.__IOV_AMAP_CONFIG__=${JSON.stringify({
@@ -78,15 +79,18 @@ function amapIntegration(env: Record<string, string>): Plugin {
   };
 }
 
-function digitalEmployeeIntegration(env: Record<string, string>): Plugin {
-  const handler = createDigitalEmployeeHandler(env, { allowSsh: true });
+function companyModelIntegration(env: Record<string, string>): Plugin {
+  const employee = createDigitalEmployeeHandler(env, { allowSsh: true });
+  const reportSql = createReportFieldSqlHandler(env, { allowSsh: true });
   return {
-    name: 'digital-employee-model',
+    name: 'company-model',
     configureServer(server) {
-      server.middlewares.use('/api/digital-employee-model', handler);
+      server.middlewares.use('/api/digital-employee-model', employee);
+      server.middlewares.use('/api/report-field-sql', reportSql);
     },
     configurePreviewServer(server) {
-      server.middlewares.use('/api/digital-employee-model', handler);
+      server.middlewares.use('/api/digital-employee-model', employee);
+      server.middlewares.use('/api/report-field-sql', reportSql);
     },
   };
 }
@@ -106,7 +110,7 @@ export default defineConfig(({ mode }) => {
     base: env.VITE_BASE || '/',
     plugins: [
       amapIntegration(env),
-      digitalEmployeeIntegration(env),
+      companyModelIntegration(env),
       vue(),
       tailwindcss(),
       ElementPlus({

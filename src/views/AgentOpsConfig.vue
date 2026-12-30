@@ -1,5 +1,6 @@
 <script lang="ts" setup>
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 
 import { Icon } from '@packages/icon';
@@ -14,6 +15,7 @@ import type { DataEmployeeSkill as DataEmployee, LoginType } from '@/pinia/dataE
 import WechatEmployeeDetails from './AgentWork/component/wechatEmployeeDetails.comp.vue';
 import HumanReview from './DigitalHumans/ReviewView.vue';
 import { useDigitalHumans } from '@/pinia/digitalHumans';
+import ReportFieldManagement from './AgentOps/ReportFields/ReportFieldManagement.vue';
 import ToolManagement from './AgentOps/ToolManagement.vue';
 import AgentManagement from './AgentOps/AgentManagement.vue';
 import CustomerAgentManagement from './AgentOps/CustomerAgentManagement.vue';
@@ -21,7 +23,7 @@ import type { CustomerAgentTarget } from '@/pinia/customerAgents';
 
 import { strokeIconPaths } from './AgentWork/strokeIconPaths';
 
-type ConfigTab = 'humanReview' | 'employees' | 'skills' | 'tmsCustomers' | 'tools' | 'agents' | 'customers';
+type ConfigTab = 'humanReview' | 'employees' | 'skills' | 'tmsCustomers' | 'tools' | 'agents' | 'customers' | 'report-common' | 'report-customer';
 
 interface ValidationResult {
   checkedAt: string;
@@ -34,7 +36,27 @@ interface ValidationResult {
 const store = agentWorkData();
 const opsStore = useAgentOpsStore();
 const { skills: managedSkills, tools: managedTools, dataEmployeeSkills: dataEmployees } = storeToRefs(opsStore);
-const activeTab = ref<ConfigTab>('customers');
+const route = useRoute();
+const router = useRouter();
+const reportTab = (value: unknown): ConfigTab | undefined => {
+  if (value === 'common') return 'report-common';
+  if (value === 'customer') return 'report-customer';
+};
+const activeTab = ref<ConfigTab>(reportTab(route.query.fields) ?? 'customers');
+watch(() => route.query.fields, value => {
+  const tab = reportTab(value);
+  if (tab) activeTab.value = tab;
+  else if (activeTab.value.startsWith('report-')) activeTab.value = 'customers';
+});
+function selectMenu(tab: ConfigTab) {
+  if (tab === 'report-common' || tab === 'report-customer') {
+    const fields = tab === 'report-common' ? 'common' : 'customer';
+    if (route.query.fields !== fields) void router.push({ name: 'agent-ops', query: { fields } });
+    return;
+  }
+  activeTab.value = tab;
+  if (route.query.fields) void router.push({ name: 'agent-ops' });
+}
 const viewedWechat = ref<DataEmployee>();
 const humans = useDigitalHumans();
 const agentConfigPageOpen = ref(false);
@@ -105,6 +127,10 @@ const skillForm = reactive({
 
 const selectedEmployeeId = ref(dataEmployees.value[0]!.id);
 
+const reportTabs = [
+  { id: 'report-common', label: '通用字段管理', desc: '预设字段、校验与计算规则', icon: strokeIconPaths.database },
+  { id: 'report-customer', label: '客户字段配置', desc: '字段启停与自定义字段', icon: strokeIconPaths.fileCode },
+] as const;
 const menuItems = computed<Array<{ badge?: number; desc: string; icon: string; id: ConfigTab; label: string }>>(() => [
   { id: 'customers', label: '客户 Agent 配置', desc: '默认继承、自定义能力、冲突检测', icon: strokeIconPaths.usersRound },
   { id: 'employees', label: '数据员工配置', desc: '数据员工 Agent 的采集与映射 Skill', icon: strokeIconPaths.bot },
@@ -548,7 +574,7 @@ function markTmsCustomerProcessed(customerId: string) {
 </script>
 
 <template>
-  <div class="flex h-screen flex-col overflow-hidden bg-[#f7f7f5] text-slate-900" :class="{ 'ops-catalog-screen': ['customers', 'agents', 'tools', 'skills', 'employees'].includes(activeTab) }">
+  <div class="flex h-screen flex-col overflow-hidden bg-[#f7f7f5] text-slate-900" :class="{ 'ops-catalog-screen': ['customers', 'agents', 'tools', 'skills', 'employees', 'report-common', 'report-customer'].includes(activeTab) }">
     <header v-if="!agentConfigPageOpen" class="flex h-14 shrink-0 items-center justify-between border-b border-[#deded9] bg-white px-5">
       <div class="flex min-w-0 items-center gap-3">
         <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[#deded9] bg-[#f7f7f5] text-slate-700">
@@ -567,14 +593,14 @@ function markTmsCustomerProcessed(customerId: string) {
           <h2 class="text-sm font-semibold leading-5 text-slate-950">运营菜单</h2>
           <p class="mt-1 text-xs leading-5 text-slate-500">维护智能体运行所需的运营配置。</p>
         </div>
-        <nav class="flex-1 space-y-1 p-3">
+        <nav class="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
           <button
             v-for="item in menuItems"
             :key="item.id"
             type="button"
             class="flex w-full items-start gap-2.5 rounded-md px-3 py-2.5 text-left transition"
             :class="activeTab === item.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-[#f7f7f5] hover:text-slate-950'"
-            @click="activeTab = item.id"
+            @click="selectMenu(item.id)"
           >
             <span
               class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
@@ -596,6 +622,18 @@ function markTmsCustomerProcessed(customerId: string) {
               <span class="mt-0.5 block text-xs leading-4" :class="activeTab === item.id ? 'text-white/70' : 'text-slate-400'">
                 {{ item.desc }}
               </span>
+            </span>
+          </button>
+          <div class="report-menu-heading mt-3 border-t border-[#e2e2dc] px-3 pt-2 text-xs font-semibold text-slate-600">运单报表</div>
+          <button v-for="item in reportTabs" :key="item.id" type="button"
+            class="flex w-full items-start gap-2.5 rounded-md px-3 py-2.5 text-left transition"
+            :class="activeTab === item.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-[#f7f7f5] hover:text-slate-950'"
+            :aria-current="activeTab === item.id ? 'page' : undefined" @click="selectMenu(item.id)">
+            <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md" :class="activeTab === item.id ? 'bg-white/12 text-white' : 'bg-[#f2f2ef] text-slate-600'">
+              <Icon :svg="item.icon" :size="15" />
+            </span>
+            <span class="min-w-0 flex-1"><span class="block text-sm font-medium leading-5">{{ item.label }}</span>
+              <span class="mt-0.5 block text-xs leading-4" :class="activeTab === item.id ? 'text-white/70' : 'text-slate-400'">{{ item.desc }}</span>
             </span>
           </button>
         </nav>
@@ -787,6 +825,8 @@ function markTmsCustomerProcessed(customerId: string) {
           </div>
         </section>
 
+        <ReportFieldManagement v-else-if="activeTab === 'report-common' || activeTab === 'report-customer'"
+          :mode="activeTab === 'report-common' ? 'common' : 'customer'" />
         <HumanReview v-else-if="activeTab === 'humanReview'" />
         <CustomerAgentManagement v-else-if="activeTab === 'customers'" :initial-target="customerToEdit" @edit-agent-default="editAgentDefault" @editing-change="updateAgentEditing" />
         <AgentManagement v-else-if="activeTab === 'agents'" :initial-agent-id="agentToEdit" @editing-change="updateAgentEditing" @manage-customers="activeTab = 'customers'" />
@@ -1162,6 +1202,7 @@ function markTmsCustomerProcessed(customerId: string) {
   .ops-catalog-screen .ops-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); padding: 8px; gap: 8px; }
   .ops-catalog-screen .ops-main > aside > div, .ops-catalog-screen .ops-main > aside > nav button > span:first-child, .ops-catalog-screen .ops-main > aside > nav button span.mt-0\.5 { display: none; }
   .ops-catalog-screen .ops-main > aside > nav { display: flex; overflow-x: auto; padding: 6px; gap: 4px; }
+  .ops-catalog-screen .report-menu-heading { display: none; }
   .ops-catalog-screen .ops-main > aside > nav button { width: auto; flex-shrink: 0; padding: 8px; margin: 0; white-space: nowrap; }
 }
 .ops-catalog-screen .ops-main.is-agent-editor { display: block; padding: 0; }

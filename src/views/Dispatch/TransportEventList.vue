@@ -6,6 +6,7 @@ import type { DispatchStop } from './dispatchDemo';
 import { poiLabel, usePoiDemo, type PoiStop } from './poiDemo';
 import PoiEditDialog from './PoiEditDialog.vue';
 import { strokeIconPaths } from '@/views/AgentWork/strokeIconPaths';
+import { formatWaybillExtensionValue, waybillExtensionFields, waybillExtensionIds, type WaybillExtensionValues } from './waybillExtensions';
 
 export interface TransportEventItem {
   id: string;
@@ -17,7 +18,7 @@ export interface TransportEventItem {
   risk?: string;
   kind?: string;
 }
-const props = defineProps<{ events: TransportEventItem[]; documentId?: string; stops?: DispatchStop[] }>();
+const props = defineProps<{ events: TransportEventItem[]; documentId?: string; stops?: DispatchStop[]; extensionValues?: WaybillExtensionValues; waybillDetail?: boolean }>();
 const poi = usePoiDemo();
 const editing = ref<PoiStop>();
 const missed = computed(() => props.documentId ? (props.stops ?? []).map(stop => poi.resolve(props.documentId!, stop)).filter(point => point.missedAt) : []);
@@ -25,6 +26,12 @@ const emit = defineEmits<{ select: [id: string] }>();
 const onlyAbnormal = ref(false);
 const expanded = ref<string[]>([]);
 const selected = ref('');
+const activeTab = ref<'events' | 'extensions'>('events');
+const extensionGroups = ['预设基础字段', '预设计算字段', '自定义基础字段', '自定义计算字段'].map(category => ({
+  category,
+  ids: waybillExtensionIds.filter(id => waybillExtensionFields[id].category === category),
+}));
+const hasExtensionValues = computed(() => Object.values(props.extensionValues ?? {}).some(value => value !== undefined && value !== ''));
 const shown = computed(() => props.events.filter(event => !onlyAbnormal.value || (event.risk && event.risk !== '无风险')));
 function choose(event: TransportEventItem) { selected.value = event.id; emit('select', event.id); }
 function toggle(id: string) { expanded.value = expanded.value.includes(id) ? expanded.value.filter(item => item !== id) : [...expanded.value, id]; }
@@ -33,18 +40,46 @@ function icon(event: TransportEventItem) { return event.kind === 'transfer' ? st
 </script>
 
 <template>
-  <section class="detail-events" aria-label="运输事件流">
-    <header class="detail-events-header"><h2>运输事件 <span>{{ events.length + missed.length }}</span></h2><button type="button" class="detail-filter" :class="{ 'is-active': onlyAbnormal }" :aria-pressed="onlyAbnormal" @click="onlyAbnormal = !onlyAbnormal"><Icon :svg="strokeIconPaths.filter" :size="13" />只看异常</button></header>
+  <section class="detail-events" :aria-label="extensionValues ? '运输事件与扩展字段' : '运输事件流'">
+    <nav v-if="extensionValues" class="dispatch-event-tabs review-target" aria-label="运单详情内容">
+      <button type="button" data-review-events :class="{ active: activeTab === 'events' }" :aria-pressed="activeTab === 'events'" @click="activeTab = 'events'">运输事件</button>
+      <button type="button" data-review-location-action :class="{ active: activeTab === 'extensions' }" :aria-pressed="activeTab === 'extensions'" @click="activeTab = 'extensions'">扩展字段</button>
+      <ReviewMarker change="waybillExtensions" />
+    </nav>
+    <div v-if="activeTab === 'extensions'" class="waybill-extension-list" aria-label="扩展字段">
+      <template v-if="hasExtensionValues">
+        <div class="waybill-extension-caption">
+          <span>字段名称</span><span>内容</span>
+        </div>
+        <section v-for="group in extensionGroups" :key="group.category" class="waybill-extension-group">
+          <h3>{{ group.category }}</h3>
+          <dl>
+            <div v-for="id in group.ids" :key="id" class="waybill-extension-row">
+              <dt>{{ waybillExtensionFields[id].label }}</dt>
+              <dd>{{ formatWaybillExtensionValue(id, extensionValues?.[id]) }}</dd>
+            </div>
+          </dl>
+        </section>
+        <p class="waybill-extension-note">指标演示数据，车次满载按 80% 核定载质量试算。</p>
+      </template>
+      <p v-else class="detail-events-empty">暂无扩展字段</p>
+    </div>
+    <template v-else>
+    <header class="detail-events-header">
+      <h2 v-if="extensionValues">共 {{ events.length + missed.length }} 条事件</h2>
+      <h2 v-else>运输事件 <span>{{ events.length + missed.length }}</span></h2>
+      <button type="button" class="detail-filter" :class="{ 'is-active': onlyAbnormal }" :aria-pressed="onlyAbnormal" @click="onlyAbnormal = !onlyAbnormal"><Icon :svg="strokeIconPaths.filter" :size="13" />只看异常</button>
+    </header>
     <div class="detail-event-list">
       <article v-for="(point, index) in missed" :key="point.key" class="detail-event is-abnormal" :class="point.role === '提货' ? 'tone-warning' : 'tone-danger'">
         <div class="detail-event-track" aria-hidden="true"><span><Icon :svg="strokeIconPaths.alert" :size="13" /></span></div>
         <div class="detail-event-content review-target review-target-event">
           <div class="detail-event-select">
-            <div class="detail-event-heading"><strong class="detail-event-title">未经过{{ point.role === '提货' ? '装货地' : '卸货地' }}</strong><span class="detail-badge">{{ point.confirmed ? '位置已确认' : point.risk }}</span></div>
+            <div class="detail-event-heading"><strong class="detail-event-title">未经过{{ point.role === '提货' ? '装货地' : '卸货地' }}</strong><span v-if="point.confirmed || point.risk === '高风险' || (waybillDetail && point.risk)" class="detail-badge">{{ point.confirmed ? '位置已确认' : point.risk }}</span></div>
             <div class="detail-event-timing">{{ point.missedAt }} · 演示异常</div>
             <div class="detail-event-place">{{ poiLabel(point) }}</div>
           </div>
-          <button type="button" class="detail-event-expand" :data-review-open-event="index === 0 ? '' : undefined" @click="editing = point">修改位置信息</button>
+          <button type="button" class="detail-event-expand" :data-review-open-event="index === 0 ? '' : undefined" @click="editing = point">位置矫正</button>
           <ReviewMarker v-if="index === 0" change="missedStop" />
         </div>
       </article>
@@ -61,6 +96,7 @@ function icon(event: TransportEventItem) { return event.kind === 'transfer' ? st
       </article>
       <p v-if="!shown.length && !missed.length" class="detail-events-empty">暂无{{ onlyAbnormal ? '异常' : '' }}事件</p>
     </div>
+    </template>
     <PoiEditDialog v-if="editing" :point="editing" @close="editing = undefined" />
   </section>
 </template>
@@ -74,4 +110,13 @@ function icon(event: TransportEventItem) { return event.kind === 'transfer' ? st
 .detail-event-content{min-width:0;border:1px solid transparent;border-radius:8px;background:#fff}.detail-event.is-abnormal .detail-event-content{border-color:var(--event-border);background:var(--event-surface)}.detail-event.is-selected .detail-event-content{border-color:#2563eb;background:#eff6ff}.detail-event-select{display:flex;flex-direction:column;gap:5px;width:100%;padding:9px 10px;text-align:left;cursor:pointer}.detail-event-heading{display:flex;align-items:flex-start;flex-wrap:wrap;gap:4px 7px;width:100%}.detail-event-title{flex:1 1 100px;min-width:0;color:#172b4d;font-size:13px;font-weight:600;line-height:20px;overflow-wrap:anywhere}.detail-event-locate{color:#64748b}.detail-badge{padding:2px 7px;border-radius:4px;background:var(--event-soft);color:var(--event-color);font-size:12px}.detail-event-timing,.detail-event-place{display:flex;align-items:center;gap:5px;color:#64748b;font-size:12px;line-height:19px}.detail-event-expand{display:flex;align-items:center;gap:5px;margin:0 10px 9px;padding:2px 0;color:#3460a4;font-size:12px;cursor:pointer}.detail-event-supplement{margin:0 10px 10px;padding-top:8px;border-top:1px solid #e5eaf2;color:#334155;font-size:13px;line-height:20px;overflow-wrap:anywhere}.detail-events-empty{padding:24px 0;color:#64748b;font-size:13px;text-align:center}
 .tone-danger{--event-color:#dc2626;--event-soft:#fef2f2;--event-border:#f4cece;--event-surface:#fffafa}.tone-warning{--event-color:#b45309;--event-soft:#fffbeb;--event-border:#f4e0b9;--event-surface:#fffdf7}.tone-neutral{--event-color:#64748b;--event-soft:#f8fafc;--event-border:#e5eaf2;--event-surface:#fff}
 .detail-filter:focus-visible,.detail-event-select:focus-visible,.detail-event-expand:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.waybill-extension-list { flex: 1; min-height: 0; padding: 0 14px 14px; overflow: auto; }
+.waybill-extension-caption, .waybill-extension-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.waybill-extension-caption { padding: 10px 4px 8px; font-size: 12px; color: #64748b; }
+.waybill-extension-group h3 { margin: 0; padding: 6px 8px; border-radius: 4px; background: #f2f5f8; color: #475569; font-size: 12px; font-weight: 600; }
+.waybill-extension-group dl { margin: 0 0 8px; }
+.waybill-extension-row { padding: 7px 4px; font-size: 13px; line-height: 1.45; border-bottom: 1px solid #edf0f3; }
+.waybill-extension-row dt { color: #475569; }
+.waybill-extension-row dd { margin: 0; color: #172b4d; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.waybill-extension-note { margin: 8px 4px 0; color: #64748b; font-size: 12px; }
 </style>

@@ -24,6 +24,7 @@ export interface DispatchScenario {
   events: DispatchEvent[];
   createdAt: string;
   departedAt?: string;
+  etaByStop?: Record<string, string>;
   currentVehicle?: { plate: string; highway: string; place: string; speedKmh: number; at: string; routePercent: number; coordinate: [number, number] };
 }
 
@@ -66,7 +67,7 @@ const arrivedEvents: DispatchEvent[] = [
   { id: 'arrived-deviation', stage: 'in_transit', title: '轨迹偏移', at: '10-29 15:12—15:35', place: 'G16 丹锡高速承德段', kind: 'deviation', routePercent: 71, risk: '高风险', detail: '实际轨迹偏离规划路线最大 1.1 公里，持续 23 分钟，超过 500 米阈值。' },
   { id: 'arrived-highway', stage: 'in_transit', title: '驶离高速', at: '10-29 17:50', place: '赤峰南收费站', kind: 'highway', routePercent: 90, detail: '经赤峰南收费站驶离 G16 丹锡高速。' },
   stationEvent('arrived-u1', 'U1', '10-29 18:36', 2),
-  departureEvent('arrived-u1-out', 'U1', '10-29 19:20'),
+  departureEvent('arrived-u1-out', 'U1', '10-29 21:25'),
 ];
 
 export const pendingDispatch: DispatchScenario = {
@@ -80,7 +81,7 @@ export const pendingDispatch: DispatchScenario = {
 export const scenarioDispatches: DispatchScenario[] = [
   {
     id: 'D26103007107', customer: '青岛海信', stops: sharedStops.filter(stop => ['P1', 'U1'].includes(stop.id)),
-    waybills: scenarioWaybills('Y01522677', '待开始').slice(0, 1),
+    waybills: scenarioWaybills('Y01522677', '待开始').slice(0, 2).map(waybill => ({ ...waybill, pickupId: 'P1', deliveryId: 'U1' })),
     plannedStart: '2026-10-30 10:00', plannedEnd: '2026-10-31 08:00', createdAt: '2026-10-30 07:30',
     status: '待开始', risk: '无风险', coverage: null, plate: '鲁B·L3028', driver: '吴磊', carrier: '海信物流承运',
     issue: '尚未触发装货围栏', source: '客户运单导入', events: [],
@@ -97,13 +98,14 @@ export const scenarioDispatches: DispatchScenario[] = [
     plannedStart: '2026-10-30 16:30', plannedEnd: '2026-11-01 11:00', createdAt: '2026-10-29 16:18',
     status: '待开始', risk: '无风险', coverage: null, plate: '鲁B·G6235', driver: '李德全', carrier: '海信物流承运',
     currentVehicle: { plate: '鲁B·G6235', highway: '未上高速', place: '平度冰箱 CDC 厂区库', speedKmh: 0, at: '2026-10-30 15:42', routePercent: 2, coordinate: [120.131809, 36.533777] },
+    etaByStop: { P1: '2026-10-30 17:05', P2: '2026-10-30 16:30' },
     issue: '无异常', source: '无', events: [],
   },
   {
     id: 'D26103007102', customer: '青岛海信', stops: sharedStops, waybills: scenarioWaybills('Y01522672', '装货中'),
     plannedStart: '2026-10-30 08:30', plannedEnd: '2026-11-01 08:00', createdAt: '2026-10-29 17:45',
     status: '装货中', risk: '无风险', coverage: null, plate: '鲁B·E5298', driver: '孙明', carrier: '海信物流承运',
-    currentVehicle: { plate: '鲁B·E5298', highway: '未上高速', place: '平度基地仓储中心宜美仓附近', speedKmh: 18, at: '2026-10-30 09:12', routePercent: 6, coordinate: [120.105753, 36.578279] },
+    currentVehicle: { plate: '鲁B·E5298', highway: '未上高速', place: sharedStops.find(stop => stop.id === 'P1')!.name, speedKmh: 0, at: '2026-10-30 11:17', routePercent: 6, coordinate: sharedStops.find(stop => stop.id === 'P1')!.coordinate },
     issue: '无异常', source: '无', events: loadingEvents,
   },
   {
@@ -111,13 +113,14 @@ export const scenarioDispatches: DispatchScenario[] = [
     plannedStart: '2026-10-29 08:00', plannedEnd: '2026-10-31 11:00', createdAt: '2026-10-28 17:32', departedAt: '2026-10-29 10:10',
     status: '在途', risk: '低风险', coverage: 97.2, plate: '鲁B·C6789、津A·B7352', driver: '王志强、张海涛', carrier: '海信物流承运',
     currentVehicle: { plate: '鲁B·C6789', highway: 'G16 丹锡高速', place: '承德双滦区高速段', speedKmh: 76, at: '2026-10-30 09:36', routePercent: 78, coordinate: [117.879, 40.998] },
+    etaByStop: { U1: '2026-10-31 11:45', U2: '2026-10-31 10:50' },
     issue: '滨州服务区超时停车 1 次', source: '规则预警', events: transitEvents,
   },
   {
     id: 'D26102807104', customer: '青岛海信', stops: sharedStops, waybills: scenarioWaybills('Y01522674', '已到达'),
     plannedStart: '2026-10-28 06:00', plannedEnd: '2026-10-30 11:30', createdAt: '2026-10-27 18:24', departedAt: '2026-10-28 07:40',
     status: '已到达', risk: '高风险', coverage: 99.1, plate: '鲁B·D2186', driver: '赵海峰', carrier: '海信物流承运',
-    currentVehicle: { plate: '鲁B·D2186', highway: '未上高速', place: '赤峰全达家电附近', speedKmh: 0, at: '2026-10-30 08:20', routePercent: 95, coordinate: [119.013377, 42.350999] },
+    currentVehicle: { plate: '鲁B·D2186', highway: '未上高速', place: '赤峰全达家电附近', speedKmh: 0, at: '2026-10-29 21:10', routePercent: 95, coordinate: [119.013377, 42.350999] },
     issue: '轨迹偏移 1 处', source: 'GPS分析', events: arrivedEvents,
   },
 ];

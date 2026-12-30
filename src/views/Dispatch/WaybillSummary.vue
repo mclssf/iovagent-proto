@@ -19,7 +19,7 @@ defineProps<{
 
 <template>
   <section class="waybill-summary" aria-label="运单详情信息">
-    <div class="waybill-summary-route"><span>线路</span><strong><PoiRoute review v-if="documentId && stops?.length" :document-id="documentId" :stops="stops" /><template v-else>{{ route || '—' }}</template></strong></div>
+    <div class="waybill-summary-route"><span>线路</span><strong><PoiRoute review waybill-detail v-if="documentId && stops?.length" :document-id="documentId" :stops="stops" /><template v-else>{{ route || '—' }}</template></strong></div>
     <dl class="waybill-summary-fields">
       <div><dt>运单号</dt><dd>{{ waybillId || '—' }}</dd></div>
       <div><dt>标签</dt><dd class="waybill-summary-tags"><span v-for="tag in tags.filter(Boolean)" :key="tag" class="waybill-summary-tag">{{ tag }}</span><span v-if="!tags.some(Boolean)">—</span></dd></div>

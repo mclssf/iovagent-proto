@@ -38,6 +38,8 @@ export function collectionReason(fact: TransportFact, order: TransportWaybill, p
   } else if (type === '轨迹偏移') {
     if (!cfg.deviation.enabled) return '轨迹偏移监听已关闭';
     if (!Number.isFinite(fact.deviationMeters) || fact.deviationMeters! <= cfg.deviation.meters) return '未达到偏离距离';
+    const minimum = monitoring.deviation.minimumMinutes ?? 0;
+    if (minimum && (!Number.isFinite(fact.duration) || fact.duration < minimum)) return '未达到偏离持续时长';
   } else if (type === '客户系统') {
     if (!cfg.system.enabled || !fact.systemAction || !cfg.system.actions.includes(fact.systemAction)) return '未订阅该客户系统事件';
   } else {

@@ -2,6 +2,9 @@ import { defineStore } from 'pinia';
 import { allDispatches, type DispatchScenario, type ScenarioStatus } from './dispatchScenarios';
 import { dispatchId, parkingEvents, vehiclePlates, type Coordinate, type DispatchEvent, type ParkingEvent } from './dispatchDemo';
 
+import { usePoiDemo } from './poiDemo';
+import { poiSampleNow } from './poiWaybillSamples';
+
 const HOUR = 3_600_000;
 const parse = (value: string) => new Date(value.replace(' ', 'T') + ':00+08:00').getTime();
 const format = (value: number) => new Date(value).toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai', hour12: false }).slice(0, 16);
@@ -38,7 +41,7 @@ export function statusFromEvents(events: DispatchEvent[], pickupNames: string[],
 
 function scopedEvents(events: DispatchEvent[], pickupNames: string[], deliveryNames: string[]) {
   const ownStops = new Set([...pickupNames, ...deliveryNames]);
-  return events.filter(event => !['station', 'fence'].includes(event.kind) || ownStops.has(event.place));
+  return events.filter(event => !['station', 'fence', 'late'].includes(event.kind) || ownStops.has(event.place));
 }
 
 export interface TransferRequest {
@@ -111,9 +114,9 @@ const identifiedHighwaySample = highwaySample.flatMap((observation, index): Disp
 const observationSeed: Record<string, string> = {
   [dispatchId]: '2026-10-26 12:10',
   D26103007101: '2026-10-30 09:00',
-  D26103007102: '2026-10-30 09:12',
+  D26103007102: '2026-10-30 11:17',
   D26102907103: '2026-10-30 09:36',
-  D26102807104: '2026-10-30 08:20',
+  D26102807104: '2026-10-29 21:10',
   D26103007105: '2026-10-30 08:00',
   D26102707106: '2026-10-29 12:00',
   D26103007107: '2026-10-30 09:30',
@@ -146,7 +149,7 @@ export const useMonitoringDemo = defineStore('v30MonitoringDemo', {
     overlapMinutes: 30,
   }),
   getters: {
-    dispatches(): DispatchScenario[] { return allDispatches; },
+    dispatches(): DispatchScenario[] { return [...allDispatches, ...usePoiDemo().sampleDispatches]; },
   },
   actions: {
     runHighwaySample() {
@@ -156,7 +159,7 @@ export const useMonitoringDemo = defineStore('v30MonitoringDemo', {
     windowFor(dispatch: DispatchScenario) {
       return calculateMonitorWindow(dispatch.plannedStart, this.estimatedHours[dispatch.id] ?? 24, dispatch.plannedEnd);
     },
-    observedAt(dispatch: DispatchScenario) { return this.observation[dispatch.id] ?? dispatch.createdAt; },
+    observedAt(dispatch: DispatchScenario) { return dispatch.id.startsWith('POI-') ? poiSampleNow : this.observation[dispatch.id] ?? dispatch.createdAt; },
     beforeStart(dispatch: DispatchScenario) { return parse(this.observedAt(dispatch)) < parse(this.windowFor(dispatch).start); },
     statusFor(dispatch: DispatchScenario): ScenarioStatus {
       const observed = parse(this.observedAt(dispatch));
@@ -169,16 +172,24 @@ export const useMonitoringDemo = defineStore('v30MonitoringDemo', {
     },
     endReason(dispatch: DispatchScenario) {
       const window = this.windowFor(dispatch);
-      const effective = dispatch.events.filter(event => event.kind !== 'transfer' && parse(`2026-${event.at.slice(0, 11)}`) >= parse(window.start) && parse(`2026-${event.at.slice(0, 11)}`) <= Math.min(parse(this.observedAt(dispatch)), parse(window.end)));
+      const effective = this.baseEvents(dispatch).filter(event => event.kind !== 'transfer' && parse(`2026-${event.at.slice(0, 11)}`) >= parse(window.start) && parse(`2026-${event.at.slice(0, 11)}`) <= Math.min(parse(this.observedAt(dispatch)), parse(window.end)));
       const unloaded = dispatch.stops.filter(stop => stop.role === '卸货').every(stop => effective.some(event => event.place === stop.name && event.title.includes('驶离')));
       return unloaded ? '正常完成' : parse(this.observedAt(dispatch)) >= parse(window.end) ? '超时' : '监控中';
+    },
+    baseEvents(dispatch: DispatchScenario): DispatchEvent[] {
+      const poi = usePoiDemo();
+      const recalculated = new Set(dispatch.stops.filter(stop => poi.fenceReplay[`${dispatch.id}:${stop.id}`] !== undefined)
+        .map(stop => stop.name));
+      const original = allDispatches.find(item => item.id === dispatch.id)?.events ?? dispatch.events;
+      return [...original.filter(event => !(['station', 'fence'].includes(event.kind) && recalculated.has(event.place))),
+        ...poi.effectivePoiEvents(dispatch)];
     },
     eventsFor(dispatch: DispatchScenario): DispatchEvent[] {
       const changes = this.transferRequests.filter(item => item.documentId === dispatch.id && item.actualAt);
       const window = this.windowFor(dispatch);
       const cutoff = Math.min(parse(this.observedAt(dispatch)), parse(window.end));
       const roadEvents = dispatch.id === 'D26102907103' && this.highwaySampleRecognized ? identifiedHighwaySample : [];
-      const effective = [...dispatch.events, ...roadEvents].filter(event => {
+      const effective = [...this.baseEvents(dispatch), ...roadEvents].filter(event => {
         if (event.kind === 'transfer') return false;
         const eventTime = parse(`2026-${event.at.slice(0, 11)}`);
         if (eventTime < parse(window.start) || eventTime > cutoff) return false;
@@ -200,7 +211,8 @@ export const useMonitoringDemo = defineStore('v30MonitoringDemo', {
     },
     riskFor(dispatch: DispatchScenario) {
       const events = this.eventsFor(dispatch);
-      return events.some(event => event.risk === '高风险') ? '高风险' : events.some(event => event.risk === '低风险') ? '低风险' : '无风险';
+      return dispatch.stops.some(stop => usePoiDemo().resolve(dispatch.id, stop).risk === '高风险')
+        || events.some(event => event.risk === '高风险') ? '高风险' : events.some(event => event.risk === '低风险') ? '低风险' : '无风险';
     },
     eventsForWaybill(dispatch: DispatchScenario, pickupId: string, deliveryId: string) {
       const stops = [pickupId, deliveryId].map(id => dispatch.stops.find(stop => stop.id === id)?.name).filter((name): name is string => Boolean(name));
@@ -222,7 +234,8 @@ export const useMonitoringDemo = defineStore('v30MonitoringDemo', {
     },
     riskForWaybill(dispatch: DispatchScenario, pickupId: string, deliveryId: string) {
       const events = this.eventsForWaybill(dispatch, pickupId, deliveryId);
-      return events.some(event => event.risk === '高风险') ? '高风险' : events.some(event => event.risk === '低风险') ? '低风险' : '无风险';
+      return dispatch.stops.some(stop => [pickupId, deliveryId].includes(stop.id) && usePoiDemo().resolve(dispatch.id, stop).risk === '高风险')
+        || events.some(event => event.risk === '高风险') ? '高风险' : events.some(event => event.risk === '低风险') ? '低风险' : '无风险';
     },
     requestTransfer(documentId: string, beforePlate: string, afterPlate: string, requestedAt: string, submittedAt: string) {
       const dispatch = this.dispatches.find(item => item.id === documentId || item.waybills.some(waybill => waybill.id === documentId));

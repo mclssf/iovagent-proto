@@ -2,36 +2,44 @@
 import { computed, ref } from 'vue';
 import { Icon } from '@packages/icon';
 import { strokeIconPaths } from '@/views/AgentWork/strokeIconPaths';
+import { priorityGroups, priorityTotals } from './priorityIssues';
 import { stages } from './dashboard';
-import { issueActionLabel, type Category, type IssueGroup, type MonitoredOrder, type MonitorRules } from './types';
+import { timingWarningTitles, timingWarnings, type TimingStage } from './etaWarnings';
+import type { Category, IssueGroup, MonitoredOrder } from './types';
 
 const props = defineProps<{
   orders: MonitoredOrder[];
   groups: IssueGroup[];
+  addressGroups: IssueGroup[];
   handledCount: number;
-  rules: MonitorRules;
   paused: boolean;
-  timingEnabled: { load: boolean; unload: boolean };
 }>();
 const emit = defineEmits<{
   close: [];
   settings: [];
   inspect: [group: IssueGroup];
-  action: [group: IssueGroup];
-  timing: [category: Category];
+  timing: [stage: TimingStage];
   stage: [stage: typeof stages[number]];
   order: [orderId: string];
 }>();
 const expanded = ref(false);
 const counts = computed(() => stages.map(stage => props.orders.filter(order => order.status === stage).length));
-const timing = computed(() => (['装货地超时', '卸货地超时'] as const).map((category, index) => ({
-  category, count: new Set(props.groups.filter(group => group.category === category).flatMap(group => group.orderIds)).size,
-  limit: index === 0 ? props.rules.loadMinutes : props.rules.unloadMinutes,
-  enabled: index === 0 ? props.timingEnabled.load : props.timingEnabled.unload,
-})));
+const timing = computed(() => (['load', 'unload'] as const).map(stage => {
+  const orders = timingWarnings(props.orders, stage);
+  const statusCounts = new Map<MonitoredOrder['status'], number>();
+  for (const { order } of orders) {
+    statusCounts.set(order.status, (statusCounts.get(order.status) ?? 0) + 1);
+  }
+  return {
+    stage, label: timingWarningTitles[stage], count: orders.length,
+    stages: stages.flatMap(status => statusCounts.has(status) ? [`${status} ${statusCounts.get(status)} 单`] : []),
+  };
+}));
+const prioritized = computed(() => priorityGroups(props.groups).concat(props.addressGroups));
+const totals = computed(() => priorityTotals(prioritized.value));
 const priority = computed(() => {
   const byOrder = new Map<string, IssueGroup[]>();
-  for (const group of props.groups) for (const id of group.orderIds) {
+  for (const group of prioritized.value) for (const id of group.orderIds) {
     const related = byOrder.get(id) ?? [];
     related.push(group);
     byOrder.set(id, related);
@@ -48,20 +56,13 @@ const priority = computed(() => {
   const representatives = new Set(byVehicle.values());
   return [...representatives, ...ranked.filter(row => !representatives.has(row))].slice(0, 4)
     .map(item => ({ ...item.order,
-      summary: item.groups.map(group => `${group.category}（${group.place}）`).join('、'),
+      summary: item.groups.map(group => `${group.issues[0].priority ?? group.category}（${group.place}）`).join('、'),
     }));
-});
-const featuredCategories: Category[] = ['地址解析高风险', '异常停车', '其他在途异常'];
-const prioritized = computed(() => {
-  const featured = featuredCategories.flatMap(category => {
-    const match = props.groups.find(group => group.category === category);
-    return match ? [match] : [];
-  });
-  return [...featured, ...props.groups.filter(group => !featured.includes(group))];
 });
 const stagesColors = ['#a6b9c6', '#e6bd7a', '#72b9ed', '#8bcfc5', '#b8d9ae'];
 const issueIcons: Record<Category, string> = {
   地址解析高风险: strokeIconPaths.map,
+  敏感点异常: strokeIconPaths.map,
   异常停车: strokeIconPaths.truck,
   超时停车风险: strokeIconPaths.truck,
   装货地超时: strokeIconPaths.alarmClock,
@@ -101,33 +102,31 @@ const shown = computed(() => expanded.value ? prioritized.value : prioritized.va
         </div>
       </section>
       <section class="dash-section">
-        <div class="section-heading"><h3>时效监控</h3></div>
+        <div class="section-heading"><h3>时效预警</h3></div>
         <div class="timing-grid">
-          <button v-for="item in timing" :key="item.category" type="button" :disabled="!item.enabled" @click="emit('timing', item.category)">
-            <span class="timing-label"><Icon :svg="strokeIconPaths.alarmClock" :size="14" />{{ item.category }}</span>
-            <b v-if="item.enabled" :class="{ alert: item.count }">{{ item.count }} <small>单</small></b>
-            <small>{{ item.enabled ? `阈值 ${item.limit} 分钟` : '未启用' }}</small>
+          <button v-for="item in timing" :key="item.stage" type="button" @click="emit('timing', item.stage)">
+            <span class="timing-label"><Icon :svg="strokeIconPaths.alarmClock" :size="14" />{{ item.label }}</span>
+            <b :class="{ alert: item.count }">{{ item.count }} <small>单</small></b>
+            <small>预计超时</small>
+            <span v-if="item.stages.length" class="timing-stages">{{ item.stages.join(' · ') }}</span>
           </button>
         </div>
       </section>
       <section class="dash-section">
         <div class="section-heading">
-          <div class="heading-with-count"><h3>重点异常</h3><span class="issue-count">{{ groups.length }} 组待处理</span></div>
-          <button v-if="groups.length > 3" type="button" class="expand" :aria-expanded="expanded" aria-controls="dashboard-issue-list" @click="expanded = !expanded">
+          <div class="heading-with-count"><h3>重点异常</h3><span class="issue-count">{{ totals.groups }} 组 · {{ totals.orders }} 单</span></div>
+          <button v-if="totals.groups > 3" type="button" class="expand" :aria-expanded="expanded" aria-controls="dashboard-issue-list" @click="expanded = !expanded">
             {{ expanded ? '收起' : '查看全部' }}<Icon :svg="strokeIconPaths.chevron" :size="12" />
           </button>
         </div>
         <p v-if="handledCount" class="handled">已处置 {{ handledCount }} 条</p>
-        <p v-if="!groups.length" class="empty">当前范围内没有待处理异常。</p>
+        <p v-if="!totals.groups" class="empty">当前范围内没有待处理异常。</p>
         <div id="dashboard-issue-list" class="issue-list">
           <article v-for="group in shown" :key="group.id" class="issue-entry">
             <button class="issue-row" type="button" @click="emit('inspect', group)">
               <span :class="['issue-icon', { high: group.high }]" aria-hidden="true"><Icon :svg="issueIcons[group.category]" :size="17" /></span>
-              <span class="issue-copy"><span :class="['risk', { high: group.high }]">{{ group.category }}</span><b>{{ group.place }}</b><small>{{ group.description }}</small></span>
+              <span class="issue-copy"><span :class="['risk', { high: group.high }]">{{ group.issues[0].priority ?? group.category }}</span><b>{{ group.place }}</b><small>{{ group.description }}</small></span>
               <span class="issue-volume"><strong>{{ group.orderIds.length }}</strong><small>单</small><Icon :svg="strokeIconPaths.chevron" :size="13" /></span>
-            </button>
-            <button type="button" class="issue-cta" :aria-label="`${issueActionLabel(group.category)}：${group.place}`" @click="emit('action', group)">
-              {{ issueActionLabel(group.category) }}
             </button>
           </article>
         </div>
@@ -186,6 +185,7 @@ h3 { font-size: 14px; font-weight: 680; line-height: 1.45; }
 .timing-label { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; line-height: 1.25; color: #355669; }
 .timing-label :deep(svg) { flex: none; }
 .timing-grid b { grid-column: 2; grid-row: 1 / span 2; font-size: 20px; line-height: 1.15; font-weight: 650; font-variant-numeric: tabular-nums; color: #224251; white-space: nowrap; }
+.timing-stages { grid-column: 1 / -1; margin-top: 5px; padding-top: 4px; border-top: 1px solid #e1eaef; color: #4c6271; font-size: 10px; }
 .timing-grid b.alert { color: #9b452d; }
 .timing-grid > button > small { margin-top: 2px; font-size: 10px; }
 .issue-list { border: 1px solid #e2e9ed; border-radius: 7px; }

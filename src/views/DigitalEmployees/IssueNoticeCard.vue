@@ -2,65 +2,57 @@
 import { computed } from 'vue';
 import { Icon } from '@packages/icon';
 import { strokeIconPaths } from '@/views/AgentWork/strokeIconPaths';
+import IssueDisposition from './IssueDisposition.vue';
 import LocationSnapshotCard from './LocationSnapshotCard.vue';
-import { issueActionLabel, type IssueNoticeCardData } from './types';
+import type { IssueAction, IssueNoticeCardData } from './types';
 
-const props = defineProps<{ card: IssueNoticeCardData; actionable: boolean }>();
-const emit = defineEmits<{ action: [issueId: string] }>();
-const actionLabel = computed(() => issueActionLabel(props.card.category));
-const variant = computed(() => props.card.category === '地址解析高风险' ? 'location' : actionLabel.value === '添加敏感点' ? 'parking' : 'transport');
-const variantIcon = computed(() => variant.value === 'location' ? strokeIconPaths.locate
-  : variant.value === 'parking' ? strokeIconPaths.truck : strokeIconPaths.alert);
-const guidance = computed(() => variant.value === 'location' ? '核对候选点和详细地址，确认后更新装卸货地。'
-  : variant.value === 'parking' ? '核实停靠地点。若该处需要持续关注，可加入知识库的敏感区域。'
-  : '向司机核实车辆位置和异常原因，可编辑短信跟进。');
+const props = defineProps<{ card: IssueNoticeCardData; actionable: boolean; resolution?: string }>();
+const emit = defineEmits<{
+  action: [issueId: string, action: IssueAction];
+}>();
+const icons = {
+  敏感点异常: strokeIconPaths.map, 晚发晚到: strokeIconPaths.alarmClock, 未经过起终点: strokeIconPaths.locate, 恶劣天气: strokeIconPaths.cloudSun,
+  在途离线: strokeIconPaths.zap, 超时停车: strokeIconPaths.truck, 线路偏离: strokeIconPaths.route,
+};
+const icon = computed(() => props.card.priority ? icons[props.card.priority] : strokeIconPaths.locate);
 </script>
 
 <template>
-  <section class="risk-notice" :data-variant="variant" :aria-label="`${card.riskType}：${card.place}`">
+  <section class="risk-notice" :data-type="card.priority" :aria-label="`${card.riskType}：${card.place}`">
     <div class="risk-body">
       <header class="risk-heading">
-        <span class="risk-symbol" aria-hidden="true"><Icon :svg="variantIcon" :size="19" /></span>
-        <div class="risk-identity">
-          <span class="risk-type">{{ card.riskType }}</span>
-          <h3>{{ card.place }}</h3>
-        </div>
-        <span class="risk-level" :class="{ high: card.high }">{{ card.high ? '高风险' : '待核查' }}</span>
+        <span class="risk-symbol"><Icon :svg="icon" :size="19" aria-hidden="true" /></span>
+        <h3>{{ card.riskType }}</h3>
+        <span v-if="resolution || actionable" class="risk-status">{{ resolution || '待核查' }}</span>
       </header>
-      <p class="evidence">{{ card.description }}</p>
+      <p class="risk-summary">{{ card.description }}</p>
+      <p class="risk-detail" :title="card.detail || card.place">{{ card.detail || card.place }}</p>
       <LocationSnapshotCard v-if="card.location" :location="card.location" compact />
-      <details v-if="card.orderIds.length" class="risk-orders">
-        <summary>关联 {{ card.orderIds.length }} 单</summary>
-        <div class="risk-order-links"><slot name="orders" /></div>
+      <details v-if="card.orderIds.length" class="risk-orders" :open="card.priority === '晚发晚到' || card.category === '装货地超时' || card.category === '卸货地超时'">
+        <summary>关联运单 <strong>{{ card.orderIds.length }}</strong></summary>
+        <div class="risk-order-list"><slot name="orders" /></div>
       </details>
     </div>
-    <footer class="risk-footer">
-      <p>{{ actionable ? guidance : '该异常已不在当前待处理清单中。' }}</p>
-      <button v-if="actionable" type="button" :aria-label="`${actionLabel}：${card.place}`" @click="emit('action', card.id)">
-        {{ actionLabel }}<Icon :svg="strokeIconPaths.chevron" :size="15" />
-      </button>
-    </footer>
+    <IssueDisposition :category="card.category" :priority="card.priority"
+      :actionable="actionable" @action="emit('action', card.id, $event)" />
   </section>
 </template>
 
 <style scoped>
-.risk-notice { --tone: #315b7d; --wash: #eaf2fb; border: 1px solid #dce6eb; border-radius: 8px; background: #fff; overflow: hidden; min-width: 0; }
-.risk-notice[data-variant="parking"] { --tone: #81511c; --wash: #f8eddf; }
-.risk-notice[data-variant="transport"] { --tone: #535482; --wash: #efedf8; }
-.risk-body { padding: 10px 12px 9px; display: grid; gap: 8px; min-width: 0; }
-.risk-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.risk-symbol { display: grid; width: 34px; aspect-ratio: 1; place-items: center; flex: none; border-radius: 6px; color: var(--tone); background: var(--wash); }
-.risk-identity { flex: 1; min-width: 0; }
-.risk-type { font-size: 11px; color: var(--tone); font-weight: 660; display: block; line-height: 1.35; }
-.risk-heading h3 { font-size: 14px; font-weight: 680; line-height: 1.35; overflow-wrap: anywhere; margin-top: 2px; }
-.risk-level { flex: none; font-size: 10px; padding: 2px 5px; border-radius: 4px; color: #465e6f; background: #edf3f6; }
-.risk-level.high { color: #992f2d; background: #fbeceb; }
-.evidence { color: #4c6472; font-size: 12px; line-height: 1.55; white-space: normal; }
-.risk-orders summary { color: #365c74; font-size: 11px; cursor: pointer; }
-.risk-order-links { display: flex; flex-wrap: wrap; gap: 5px; max-height: 120px; overflow-y: auto; padding-top: 5px; }
-.risk-order-links :deep(a), .risk-order-links :deep(span) { background: #edf4f6; padding: 1px 5px; border-radius: 4px; color: #2f596f; font-size: 11px; }
-.risk-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; border-top: 1px solid #e4ecef; background: #f8fafb; }
-.risk-footer p { flex: 1 1 170px; color: #526976; font-size: 11px; line-height: 1.5; }
-.risk-footer button { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; min-height: 30px; padding: 4px 7px; border-radius: 5px; background: var(--wash); color: var(--tone); font-weight: 680; font-size: 12px; }
-.risk-footer button:hover { box-shadow: inset 0 0 0 1px currentColor; }
+.risk-notice { --tone: #335c77; --wash: #eaf2f6; border: 1px solid #d9e4e7; border-radius: 8px; background: #fff; min-width: 0; overflow: hidden; }
+.risk-notice[data-type="晚发晚到"], .risk-notice[data-type="超时停车"] { --tone: #80531b; --wash: #f9efdf; }
+.risk-notice[data-type="恶劣天气"] { --tone: #8b4234; --wash: #faede8; }
+.risk-notice[data-type="在途离线"], .risk-notice[data-type="线路偏离"] { --tone: #4f4e7a; --wash: #eeedf7; }
+.risk-body { padding: 13px 14px 8px; display: grid; gap: 7px; min-width: 0; }
+.risk-heading { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.risk-symbol { display: grid; width: 32px; aspect-ratio: 1; place-items: center; flex: none; border-radius: 6px; color: var(--tone); background: var(--wash); }
+.risk-heading h3 { flex: 1; font-size: 15px; font-weight: 680; margin: 0; }
+.risk-status { flex: none; font-size: 11px; padding: 2px 6px; border-radius: 4px; color: #3e5961; background: #edf3f3; }
+.risk-body .risk-summary { color: #253d44; font-size: 13px; line-height: 1.5; white-space: normal; }
+.risk-body .risk-detail { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #536a72; font-size: 12px; font-variant-numeric: tabular-nums; }
+.risk-body :deep(.location-card) { width: 100%; }
+.risk-orders { border-top: 1px solid #e6edef; padding-top: 6px; }
+.risk-orders summary { color: #305c61; font-size: 12px; cursor: pointer; padding: 3px 0; }
+.risk-orders strong { font-variant-numeric: tabular-nums; }
+.risk-order-list { max-height: 260px; overflow-y: auto; }
 </style>

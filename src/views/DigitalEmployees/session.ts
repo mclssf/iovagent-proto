@@ -1,18 +1,25 @@
 import { defineStore } from 'pinia';
 import { roles, type EmployeeConfig, type EmployeeRole } from './catalog';
 import type { MonitorSetupDraft } from './monitorSetup';
+import type { ReminderSchedule, ReminderSummary } from './notificationRules';
+import type { TimingStage, TimingWarning } from './etaWarnings';
 import type { MonitorSnapshot } from './dashboard';
-import { categories, type Category, type Intent, type IssueLocationCard, type IssueNoticeCardData, type MonitorRules, type Resolution } from './types';
+import { categories, type Category, type Intent, type IssueLocationCard, type IssueNoticeCardData, type MonitorRules, type MonitorIssue, type MonitoredOrder, type Resolution } from './types';
 
 export interface Message {
   side: 'employee' | 'user';
   text: string;
   source?: '公司模型' | '本地解析';
   orderIds?: string[];
+  timingWarning?: { stage: TimingStage; orders: TimingWarning[] };
+  timingOrders?: { order: MonitoredOrder; details: string[] }[];
   issueIds?: string[];
   locations?: IssueLocationCard[];
   riskCards?: IssueNoticeCardData[];
-  notice?: '监控简报' | '监控提醒' | '模拟重点异常';
+  scheduled?: ReminderSummary[];
+  liveAddress?: boolean;
+  operationResult?: boolean;
+  notice?: '监控简报' | '监控提醒' | '模拟重点异常' | '定时异常汇总';
 }
 
 interface Batch {
@@ -33,7 +40,10 @@ export interface EmployeeSession {
   pausedRules?: MonitorRules;
   briefDueAt?: number;
   demoAlertDueAt?: number;
-  seenIssueIds?: string[];
+  demoIssues?: MonitorIssue[];
+  notifiedImmediateKeys?: string[];
+  reminderSchedule?: ReminderSchedule;
+  lastReminderSlot?: string;
   unread?: number;
   batch?: Batch;
   focus?: { category: Category; place?: string };
@@ -41,7 +51,7 @@ export interface EmployeeSession {
 }
 
 const key = 'iovagent-v31-digital-employee-sessions';
-type Projects = Record<string, Partial<Record<EmployeeRole, EmployeeSession>> & { sidebarDemoPrepared?: boolean | 'v2' }>;
+type Projects = Record<string, Partial<Record<EmployeeRole, EmployeeSession>>>;
 
 function readSessions(): Projects {
   try { return JSON.parse(localStorage.getItem(key) ?? '{}') ?? {}; }
@@ -57,21 +67,8 @@ const greeting = {
 export const useEmployeeSessions = defineStore('digital-employee-sessions', {
   state: () => ({ projects: readSessions() }),
   actions: {
-    prepareSidebarDemo(projectId: string) {
-      if (projectId !== 'P-HX') return;
-      const project = this.projects[projectId] ??= {};
-      if (project.sidebarDemoPrepared === 'v2') return;
-      project.entry ??= { messages: [{ side: 'employee', text: greeting.entry }], handled: {} };
-      project.entry.unsummoned = true;
-      delete project.entry.pausedAt;
-      if (!project.sidebarDemoPrepared) {
-        project.review ??= { messages: [{ side: 'employee', text: greeting.review }], handled: {} };
-        project.review.unsummoned = true;
-      }
-      project.sidebarDemoPrepared = 'v2';
-      this.persist();
-    },
     open(projectId: string, role: EmployeeRole) {
+      if (role !== 'tracking') return;
       const project = this.projects[projectId] ??= {};
       if (!project[role]) {
         project[role] = { messages: [{ side: 'employee', text: greeting[role] }], handled: {} };
@@ -81,8 +78,8 @@ export const useEmployeeSessions = defineStore('digital-employee-sessions', {
         this.persist();
       }
     },
-    notify(session: EmployeeSession, text: string, notice: NonNullable<Message['notice']>, orderIds?: string[], issueIds?: string[], riskCards?: IssueNoticeCardData[]) {
-      session.messages.push({ side: 'employee', text, notice, orderIds, issueIds, riskCards });
+    notify(session: EmployeeSession, text: string, notice: NonNullable<Message['notice']>, orderIds?: string[], issueIds?: string[], riskCards?: IssueNoticeCardData[], details?: Pick<Message, 'scheduled' | 'liveAddress'>) {
+      session.messages.push({ side: 'employee', text, notice, orderIds, issueIds, riskCards, ...details });
       session.unread = (session.unread || 0) + 1;
       this.persist();
     },
@@ -100,17 +97,19 @@ export const useEmployeeSessions = defineStore('digital-employee-sessions', {
 });
 
 export function employeeStatus(role: EmployeeRole, session?: EmployeeSession) {
+  if (role !== 'tracking') return '敬请期待';
   if (!session || session.unsummoned) return '未召唤';
   if (session.pausedAt) return '已暂停';
   if (session?.active) return '运行中';
-  return role === 'tracking' ? '待初始化' : '待命';
+  return '待初始化';
 }
 
 export const roleFor = (value: unknown) => roles.find(role => role.id === value);
 
 export const aliases: Record<Category, RegExp> = {
   地址解析高风险: /地址|解析|POI/i,
-  异常停车: /异常停车|敏感点|敏感区域/,
+  敏感点异常: /敏感点|敏感区域/,
+  异常停车: /异常停车/,
   超时停车风险: /停车|停靠/,
   装货地超时: /装货(地|点|超时)/,
   卸货地超时: /卸货(地|点|超时)/,

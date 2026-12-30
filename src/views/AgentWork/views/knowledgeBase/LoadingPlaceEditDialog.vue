@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { ElButton, ElDialog, ElMessage } from 'element-plus';
 import { Icon } from '@packages/icon';
+import { agentWorkData } from '@/pinia/agentWork';
+import { usePhase1 } from '@/pinia/phase1';
 import { strokeIconPaths } from '@/views/AgentWork/strokeIconPaths';
 import ReviewMarker from '@/views/PrototypeReview/ReviewMarker.vue';
 import { locatePoi, reverseLocatePoi } from '@/views/Dispatch/poiGeocoding';
@@ -14,21 +16,21 @@ const props = defineProps<{
   kind: PlaceFields['type'];
   record?: ManagedPlace;
   context?: string;
-  documentEdit?: {
-    fields: PlaceFields;
-    confirm: (fields: PlaceFields & { coordinate: Coordinate }) => Promise<void>;
-  };
+  fromDocument?: boolean;
+  projectId?: string;
 }>();
 const emit = defineEmits<{ close: []; saved: [confirmed: boolean] }>();
 const poi = usePoiDemo();
+const work = agentWorkData();
+const phase = usePhase1();
 const recordId = computed(() => props.record?.id ?? '');
 const editingRecord = computed(() => poi.records.find(record => record.id === recordId.value));
 const title = computed(() => {
-  if (props.documentEdit || props.record?.status === '待确认') return '确认或调整地点';
+  if (props.fromDocument || props.record?.status === '待确认') return '确认或调整地点';
   return props.record ? '编辑地点' : '新增地点';
 });
 const error = ref('');
-const initial = props.documentEdit?.fields ?? props.record ?? emptyPlace();
+const initial = props.record ?? emptyPlace();
 const draft = ref<PlaceFields>({ ...initial });
 const aliases = ref<string[]>([...initial.aliases]);
 const resolving = ref<'address' | 'coordinate'>();
@@ -47,12 +49,12 @@ const coordinate = computed<Coordinate | undefined>(() => {
     ? [lng, lat] : undefined;
 });
 const candidates = computed(() => {
-  const origin = props.documentEdit?.fields ?? editingRecord.value;
+  const origin = editingRecord.value;
   const names = [draft.value.name, ...aliases.value].map(value => value.trim()).filter(Boolean);
   const address = draft.value.address.trim();
   return poi.records
     .filter(point => point.id !== recordId.value && point.type === draft.value.type
-      && point.status === '已确认' && point.coordinate && point.address)
+      && point.status === '已确认' && !point.risk && point.coordinate && point.address)
     .map(point => {
       const distance = origin?.coordinate && Boolean(origin.mapCoordinate) === Boolean(point.mapCoordinate)
         ? poiDistance(origin.coordinate, point.coordinate!) : Infinity;
@@ -66,7 +68,7 @@ const candidates = computed(() => {
     .slice(0, 4)
     .map(item => item.point);
 });
-const linked = computed(() => Boolean(props.documentEdit || (recordId.value && poi.linkedKeys(recordId.value).length)));
+const linked = computed(() => Boolean(props.fromDocument || (recordId.value && poi.linkedKeys(recordId.value).length)));
 function emptyPlace(): PlaceFields {
   return { name: '', aliases: [], address: '', type: props.kind, status: '待确认', risk: '低风险', fence: '圆形', source: '录入' };
 }
@@ -149,7 +151,7 @@ async function resolveLocation(mode: 'address' | 'coordinate') {
 
 async function savePlace(confirm = false) {
   if (drawing.value || resolving.value || confirming.value) return;
-  confirm ||= Boolean(props.documentEdit);
+  confirm ||= Boolean(props.fromDocument || recordId.value);
   const name = draft.value.name.trim();
   const lng = longitude.value.trim();
   const lat = latitude.value.trim();
@@ -162,36 +164,40 @@ async function savePlace(confirm = false) {
     name, address: draft.value.address.trim(), aliases: uniqueAliases(name, aliases.value.flatMap(value => value.split(/[；;、\n]/))),
     type: draft.value.type, status: confirm ? '已确认' : draft.value.status, risk: draft.value.risk,
     fence: draft.value.fence, source: draft.value.source, coordinate: lng ? [Number(lng), Number(lat)] : undefined,
-    mapCoordinate: lng ? draft.value.mapCoordinate ?? true : undefined,
+    mapCoordinate: lng ? Boolean(draft.value.mapCoordinate) : undefined,
     fencePath: draft.value.fence === '多边形' ? draft.value.fencePath : undefined,
+    radiusMeters: draft.value.fence === '圆形' ? draft.value.radiusMeters || undefined : undefined,
   };
   if (editingRecord.value && editingRecord.value.name !== name) {
     point.aliases = uniqueAliases(name, [...point.aliases, editingRecord.value.name]);
   }
   error.value = validatePlace(point) || (point.fence === '多边形' ? validateFencePath(point.fencePath ?? []) : '');
   if (error.value) return;
-  if (props.documentEdit && point.coordinate) {
-    confirming.value = true;
-    try {
-      await props.documentEdit.confirm({ ...point, coordinate: point.coordinate });
-    } catch (failure) {
-      error.value = (failure as Error).message;
-    } finally {
-      confirming.value = false;
-    }
-    return;
-  }
-  if (poi.records.some(record => record.id !== recordId.value && placeIdentity(record) === placeIdentity(point))) {
-    error.value = '已有同类型、同名称和地址的地点，可在列表中合并';
+  if (!recordId.value && poi.records.some(record => placeIdentity(record) === placeIdentity(point))) {
+    error.value = '已有同类型、同名称和地址的地点，请在列表中核对。';
     return;
   }
   if (recordId.value) {
-    if (!poi.updatePlace(recordId.value, point)) { error.value = '保存失败，请检查关联运单与地点类型'; return; }
+    const projectId = props.projectId ?? editingRecord.value?.projectId ?? work.currentProjectId;
+    confirming.value = true;
+    try {
+      const result = await poi.adjustPlace(recordId.value, point, projectId, phase.config(projectId).fenceRadii);
+      if (!result) { error.value = '保存失败，请检查地点和关联运单。'; return; }
+      const replay = result.waybills
+        ? `近 7 天回算 ${result.waybills} 单，生成 ${result.events} 条围栏事件。`
+        : '近 7 天没有需要回算的关联运单。';
+      ElMessage.success(`${result.merged ? '已合并至' : '已保存'}「${result.name}」。${replay}`);
+    } catch (failure) {
+      error.value = (failure as Error).message;
+      return;
+    } finally {
+      confirming.value = false;
+    }
   } else {
     poi.createPlace(point);
     poi.persist();
+    ElMessage.success('地点已保存');
   }
-  ElMessage.success(confirm ? '地点已确认' : '地点已保存');
   emit('saved', confirm || point.status === '已确认');
   emit('close');
 }
@@ -206,7 +212,7 @@ onBeforeUnmount(invalidateResolution);
     <p v-if="context" class="editor-context">{{ context }}</p>
       <form id="loading-place-form" class="place-editor" :inert="confirming || undefined" @submit.prevent="savePlace()">
         <LoadingPlaceMap :coordinate="draft.coordinate" :map-coordinate="draft.mapCoordinate" :path="draft.fencePath"
-          :polygon="draft.fence === '多边形'" :focus="focus" @pick="pickPoint"
+          :radius="draft.radiusMeters" :polygon="draft.fence === '多边形'" :focus="focus" @pick="pickPoint"
           @update:path="draft.fencePath = $event; error = ''" @drawing="drawing = $event" />
         <div class="place-form">
           <label>名称<input v-model="draft.name" required /></label>
@@ -218,14 +224,14 @@ onBeforeUnmount(invalidateResolution);
             </div>
             <button type="button" class="text-action" @click="aliases.push('')">＋ 添加别名</button>
           </fieldset>
-          <div class="full-field resolution-field" :class="{ 'review-target review-target-confirm': documentEdit }">
+          <div class="full-field resolution-field" :class="{ 'review-target review-target-confirm': fromDocument }">
             <label for="loading-place-address">详细地址</label>
             <div class="field-action">
               <input id="loading-place-address" v-model="draft.address" placeholder="省、市、区及道路门牌号" @input="editAddress" />
-              <ElButton aria-label="确认地址" :data-review-location-action="documentEdit ? '' : undefined"
+              <ElButton aria-label="确认地址" :data-review-location-action="fromDocument ? '' : undefined"
                 :loading="resolving === 'address'" :disabled="drawing" @click="resolveLocation('address')">确认</ElButton>
             </div>
-            <ReviewMarker v-if="documentEdit" change="confirmLocation" />
+            <ReviewMarker v-if="fromDocument" change="confirmLocation" />
           </div>
           <div class="full-field resolution-field">
             <span>高德坐标</span>
@@ -246,6 +252,7 @@ onBeforeUnmount(invalidateResolution);
           <label>类型
             <select v-model="draft.type" :disabled="linked"><option v-for="item in placeTypes" :key="item">{{ item }}</option></select>
           </label>
+          <label v-if="draft.fence === '圆形'">围栏半径（米）<input v-model.number="draft.radiusMeters" type="number" min="1" max="50000" placeholder="使用项目默认半径" /></label>
           <label>围栏模式<select v-model="draft.fence"><option v-for="item in fenceModes" :key="item">{{ item }}</option></select></label>
         </div>
       </form>
@@ -253,12 +260,9 @@ onBeforeUnmount(invalidateResolution);
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <template #footer>
       <ElButton @click="emit('close')">取消</ElButton>
-      <ElButton v-if="documentEdit" type="primary" :disabled="Boolean(resolving) || drawing" :loading="confirming" @click="savePlace(true)">确认地点</ElButton>
-      <template v-else>
-        <ElButton :type="editingRecord?.status === '待确认' ? 'default' : 'primary'" native-type="submit"
-          form="loading-place-form" :disabled="Boolean(resolving) || drawing">保存地点</ElButton>
-        <ElButton v-if="editingRecord?.status === '待确认'" type="primary" :disabled="Boolean(resolving) || drawing" @click="savePlace(true)">确认地点</ElButton>
-      </template>
+      <ElButton v-if="fromDocument || editingRecord?.status === '待确认'" type="primary" :disabled="Boolean(resolving) || drawing" :loading="confirming" @click="savePlace(true)">确认地点</ElButton>
+      <ElButton v-else type="primary" native-type="submit" form="loading-place-form"
+        :loading="confirming" :disabled="Boolean(resolving) || drawing">保存地点</ElButton>
     </template>
   </ElDialog>
 </template>

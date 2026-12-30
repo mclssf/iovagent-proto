@@ -13,6 +13,7 @@ import { useMyHumans } from '@/views/DigitalHumans/access';
 import EmployeeAvatar from '@/views/DigitalEmployees/EmployeeAvatar.vue';
 import { roles } from '@/views/DigitalEmployees/catalog';
 import { employeeStatus, useEmployeeSessions } from '@/views/DigitalEmployees/session';
+import ReviewMarker from '@/views/PrototypeReview/ReviewMarker.vue';
 
 import type { AgentConversation, PageId, Project } from '../interface';
 import { strokeIconPaths } from '../strokeIconPaths';
@@ -29,19 +30,22 @@ const router = useRouter();
 const isUserMenuOpen = ref(false);
 const featuresOpen = ref(true);
 const humansOpen = ref(true);
-watch(() => store.currentProjectId, projectId => employees.prepareSidebarDemo(projectId), { immediate: true });
-const summoned = computed(() => roles.flatMap(role => {
+const employeeShortcuts = computed(() => roles.map(role => {
   const session = employees.projects[store.currentProjectId]?.[role.id];
-  return session ? [{ ...role, status: employeeStatus(role.id, session), unread: session.unread ?? 0 }] : [];
+  return { ...role, status: employeeStatus(role.id, session), unread: role.id === 'tracking' ? session?.unread ?? 0 : 0 };
 }));
-const employeeUnread = computed(() => summoned.value.reduce((total, role) => total + role.unread, 0));
-const publishedHumans = computed(() => installed.value.flatMap(person => {
+const employeeUnread = computed(() => employeeShortcuts.value.reduce((total, role) => total + role.unread, 0));
+const generatedPages = computed(() => installed.value.flatMap(person => {
   const design = installedEdition(person)?.design;
   return design ? [{ id: person.id, name: design.name, icon: design.boards[0]?.kind }] : [];
 }));
 const activeEmployee = computed(() => route.name === agentWorkRouteName.digitalEmployees ? route.query.role : null);
-watch([activeEmployee, () => route.name], ([employee, page]) => {
-  if (employee || page === 'agent-work-installed-human') humansOpen.value = true;
+const activeGeneratedPage = computed(() => route.name === 'agent-work-installed-human' ? route.params.id : null);
+watch(activeEmployee, employee => {
+  if (employee) humansOpen.value = true;
+});
+watch(activeGeneratedPage, id => {
+  if (id) featuresOpen.value = true;
 });
 
 const currentUserName = computed(
@@ -245,22 +249,22 @@ function logout() {
         </button>
       </nav>
 
-      <section class="human-directory" aria-label="数字员工">
+      <section class="human-directory" aria-label="智能助理">
         <div class="human-directory-heading">
           <button type="button" class="human-folder" :aria-expanded="humansOpen" aria-controls="my-human-shortcuts" @click="humansOpen = !humansOpen">
             <Icon :svg="strokeIconPaths.chevron" :size="12" :svg-class="humansOpen ? 'rotate-90' : ''" />
-            数字员工
+            智能助理
             <span v-if="employeeUnread && !humansOpen" class="folder-unread" :aria-label="`${employeeUnread} 条未读消息`">{{ employeeUnread > 99 ? '99+' : employeeUnread }}</span>
           </button>
-          <button type="button" class="human-directory-action" aria-label="召唤数字员工" title="召唤数字员工" @click="goNav('digitalEmployees')">
+          <button type="button" class="human-directory-action" aria-label="召唤智能助理" title="召唤智能助理" @click="goNav('digitalEmployees')">
             <Icon :svg="strokeIconPaths.plus" :size="16" />
           </button>
         </div>
-        <nav v-show="humansOpen" id="my-human-shortcuts" aria-label="数字人快捷入口">
-          <div v-if="summoned.length || publishedHumans.length" class="human-grid">
-            <button v-for="role in summoned" :key="role.id" type="button" class="human-shortcut"
+        <nav v-show="humansOpen" id="my-human-shortcuts" aria-label="智能助理快捷入口">
+          <div class="human-grid">
+            <button v-for="role in employeeShortcuts" :key="role.id" type="button" class="human-shortcut"
               :title="`${role.name} · ${role.status}${role.unread ? ` · ${role.unread} 条新消息` : ''}`"
-              :aria-label="role.name" :aria-description="`${role.status}${role.unread ? `，${role.unread} 条新消息` : ''}`"
+              :disabled="role.id !== 'tracking'" :aria-label="role.name" :aria-description="`${role.status}${role.unread ? `，${role.unread} 条新消息` : ''}`"
               :aria-current="activeEmployee === role.id ? 'page' : undefined" :data-status="role.status" :data-unread="role.unread > 0 || undefined"
               @click="role.status === '未召唤' ? goNav('digitalEmployees') : goNav('digitalEmployees', { role: role.id })">
               <span class="human-frame">
@@ -273,14 +277,7 @@ function logout() {
               <span class="human-name">{{ role.name }}</span>
               <span class="human-status" v-if="role.status !== '待命'" :data-status="role.status" aria-hidden="true">{{ role.status }}</span>
             </button>
-            <button v-for="human in publishedHumans" :key="human.id" type="button" class="human-shortcut" :title="human.name"
-              :aria-current="route.name === 'agent-work-installed-human' && route.params.id === human.id ? 'page' : undefined"
-              @click="router.push({ name: 'agent-work-installed-human', params: { id: human.id } })">
-              <span class="human-frame"><span class="published-avatar"><Icon :svg="human.icon === 'arrival' ? strokeIconPaths.alarmClock : human.icon === 'risk' ? strokeIconPaths.shield : strokeIconPaths.panels" :size="22" /></span></span>
-              <span class="human-name">{{ human.name }}</span>
-            </button>
           </div>
-          <p v-else class="human-empty">召唤后可在这里打开数字人。</p>
         </nav>
       </section>
 
@@ -312,9 +309,9 @@ function logout() {
         </button>
       </section>
 
-      <section class="border-t border-[#e3e3df] pt-3">
+      <section class="review-target generated-pages-review border-t border-[#e3e3df] pt-3">
         <button type="button" class="flex min-h-8 w-full items-center justify-between rounded-md px-2 text-xs font-medium text-slate-600 hover:bg-white/75"
-          :aria-expanded="featuresOpen" aria-controls="project-features" @click="featuresOpen = !featuresOpen">
+          data-review-location-action :aria-expanded="featuresOpen" aria-controls="project-features" @click="featuresOpen = !featuresOpen">
           数字人功能
           <Icon :svg="strokeIconPaths.chevron" :size="13" :svg-class="featuresOpen ? 'rotate-90' : ''" />
         </button>
@@ -325,7 +322,14 @@ function logout() {
             <Icon :svg="item.icon" :size="15" />
             {{ item.label }}
           </button>
+          <button v-for="page in generatedPages" :key="page.id" type="button" class="sidebar-item feature-item" :title="page.name"
+            :aria-current="activeGeneratedPage === page.id ? 'page' : undefined"
+            @click="router.push({ name: 'agent-work-installed-human', params: { id: page.id } })">
+            <Icon :svg="page.icon === 'arrival' ? strokeIconPaths.alarmClock : page.icon === 'risk' ? strokeIconPaths.shield : strokeIconPaths.panels" :size="15" />
+            <span class="min-w-0 truncate">{{ page.name }}</span>
+          </button>
         </nav>
+        <ReviewMarker change="generatedPageDirectory" />
       </section>
     </div>
 
@@ -382,7 +386,7 @@ function logout() {
 .human-shortcut { min-width: 0; display: grid; justify-items: center; gap: 3px; padding: 2px 0 3px; color: #526374; border-radius: 7px; }
 .human-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .human-frame { position: relative; display: grid; place-items: center; width: 44px; aspect-ratio: 1; border: 1px solid transparent; border-radius: 50%; }
-.human-frame :deep(.employee-avatar), .published-avatar { width: 36px; }
+.human-frame :deep(.employee-avatar) { width: 36px; }
 .avatar-status { position: absolute; right: -1px; bottom: 0; width: 15px; aspect-ratio: 1; display: grid; place-items: center; border: 2px solid #f5f5f3; border-radius: 50%; color: #fff; background: #267765; }
 .avatar-status[data-status="已暂停"] { background: #9d611d; }
 .human-status { color: #627683; font-size: 10px; line-height: 1.05; }
@@ -391,9 +395,8 @@ function logout() {
 .avatar-unread, .folder-unread { border-radius: 10px; background: #a9383e; color: #fff; padding: 1px 4px; text-align: center; font-size: 9px; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .avatar-unread { position: absolute; right: -5px; top: -3px; min-width: 15px; border: 1px solid #f5f5f3; }
 .folder-unread { margin-left: auto; }
-.published-avatar { display: grid; place-items: center; aspect-ratio: 1; border-radius: 50%; background: #e3eaf1; color: #3b5973; }
-.human-shortcut[data-status="未召唤"] .human-frame { border-color: #9bafba; border-style: dashed; }
-.human-shortcut[data-status="未召唤"] .employee-avatar { filter: grayscale(1); opacity: .54; }
+.human-shortcut:is([data-status="未召唤"], :disabled) .human-frame { border-color: #9bafba; border-style: dashed; }
+.human-shortcut:is([data-status="未召唤"], :disabled) .employee-avatar { filter: grayscale(1); opacity: .54; }
 .human-shortcut[data-unread=true] .human-frame { border-color: #aa4348; background: #fff3f3; }
 .human-shortcut[data-unread=true] .human-name { color: #96343b; font-weight: 650; }
 .human-shortcut:hover { background: #fff; }
@@ -403,6 +406,7 @@ function logout() {
 .human-directory :is(button):focus-visible { outline: 2px solid #286b94; outline-offset: 1px; }
 .feature-item { min-height: 34px; }
 .feature-item svg { flex: none; }
+.generated-pages-review > :deep(button.review-marker) { inset: 15px 28px auto auto; }
 .unread-count { margin-left: auto; min-width: 17px; padding: 0 4px; border-radius: 9px; color: #fff; background: #2563eb; font-size: 10px; text-align: center; }
 .conversation-row { display: flex; align-items: center; min-width: 0; min-height: 32px; border-radius: 6px; color: #334155; }
 .conversation-row:hover, .conversation-row:focus-within { background: #fff; }

@@ -49,7 +49,7 @@ export interface DispatchEvent {
   routePercent?: number;
   plate?: string;
   transfer?: { before: string; after: string; source: string };
-  kind: 'station' | 'fence' | 'parking' | 'transfer' | 'highway' | 'gap' | 'deviation';
+  kind: 'station' | 'fence' | 'parking' | 'transfer' | 'highway' | 'gap' | 'deviation' | 'late';
   risk?: '高风险' | '低风险' | '无风险';
   detail: string;
   poiAssessment?: { nearby: string; conclusion: string; basis: string };

@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia';
-import { stops, type Coordinate, type DispatchStop } from './dispatchDemo';
-import { allDispatches } from './dispatchScenarios';
+import { stops, type Coordinate, type DispatchEvent, type DispatchStop } from './dispatchDemo';
+import { allDispatches, pendingDispatch, type DispatchScenario } from './dispatchScenarios';
+import { demoPoiTrack, asMapCoordinates, replayPoiFence, type PoiTrackPoint } from './poiFenceReplay';
+import { poiSampleDispatch, poiSampleNow, poiSampleProject, poiWaybillSamples, sampleInput, type PoiWaybillSample } from './poiWaybillSamples';
 
 export interface PoiInput {
   name?: string;
@@ -19,6 +21,7 @@ export interface PoiStop extends PoiLocation {
   risk?: '低风险' | '高风险';
   missedAt?: string;
   confirmed?: boolean;
+  linked?: boolean;
 }
 const catalog = [
   { name: '赤峰全达家电仓', address: '内蒙古自治区赤峰市红山区物流园东门', coordinate: [119.01380, 42.35150] },
@@ -27,10 +30,12 @@ const catalog = [
   { name: '平度基地宜美仓', address: '山东省青岛市平度市海信产业园北门', coordinate: [120.10590, 36.57840] },
 ] satisfies PoiLocation[];
 
-const samples: Record<string, { input: PoiInput; index: number; areas: boolean; missedAt?: string }> = {
-  'D26102707106:U1': { input: { name: '赤峰全达家电', address: '物流园东门' }, index: 0, areas: false, missedAt: '2026-10-28 08:00' },
-  'D26102707106:P2': { input: { address: '山东省青岛市平度市海信产业园北门' }, index: 3, areas: true, missedAt: '2026-10-28 08:00' },
-  'D26102807104:U2': { input: { address: '内蒙古自治区赤峰市松山区物流园南门' }, index: 2, areas: true },
+const samples: Record<string, { input: PoiInput; index: number; score: number; hasPrefecture: boolean; missedAt?: string }> = {
+  'D26103007107:P1': { input: { name: '平度冰箱 CDC 发运区', address: '青岛市平度市海信冰箱产业园发运区' }, index: 4, score: 89, hasPrefecture: true },
+  'D26103007107:U1': { input: { name: '全达家电东门收货点', address: '物流园东门收货口' }, index: 0, score: 81, hasPrefecture: false },
+  'D26102707106:U1': { input: { name: '赤峰全达家电', address: '物流园东门' }, index: 0, score: 72, hasPrefecture: false, missedAt: '2026-10-28 08:00' },
+  'D26102707106:P2': { input: { address: '山东省青岛市平度市海信产业园北门' }, index: 3, score: 83, hasPrefecture: true, missedAt: '2026-10-28 08:00' },
+  'D26102807104:U2': { input: { address: '内蒙古自治区赤峰市松山区物流园南门' }, index: 2, score: 83, hasPrefecture: true },
 };
 
 export function validatePoiInput(input: PoiInput) {
@@ -38,6 +43,10 @@ export function validatePoiInput(input: PoiInput) {
     || Math.abs(input.coordinate[0]) > 180 || Math.abs(input.coordinate[1]) > 90)) return '请输入有效的经纬度';
   return input.address?.trim() || input.coordinate ? '' : '详细地址和坐标至少填写一项';
 }
+export function addressRisk(score: number, hasPrefecture: boolean): '高风险' | '低风险' {
+  return score >= 90 || hasPrefecture ? '低风险' : '高风险';
+}
+
 export const poiLabel = (point: Pick<PoiLocation, 'name' | 'address'>) => point.name.trim() || point.address.trim() || '待补充地点';
 export function demoPoiForAddress(address: string) {
   const exact = catalog.find(point => point.address === address.trim());
@@ -64,9 +73,10 @@ export interface PlaceFields {
   address: string;
   type: PlaceType;
   status: typeof placeStatuses[number];
-  risk: typeof placeRisks[number];
+  risk?: typeof placeRisks[number];
   fence: typeof fenceModes[number];
   fencePath?: Coordinate[];
+  radiusMeters?: number;
   source: typeof placeSources[number];
   coordinate?: Coordinate;
   mapCoordinate?: boolean;
@@ -87,6 +97,7 @@ export function uniqueAliases(name: string, values: string[]) {
 }
 
 export function validatePlace(place: PlaceFields) {
+  if (place.radiusMeters != null && (!Number.isInteger(place.radiusMeters) || place.radiusMeters < 1 || place.radiusMeters > 50000)) return '围栏半径须为 1–50000 米的整数';
   if (!place.name.trim()) return '请填写名称';
   const locationError = validatePoiInput(place);
   if (locationError) return locationError;
@@ -125,10 +136,11 @@ export function placeIdentity(place: PlaceFields) {
 }
 
 const baselineByStop: Record<string, number> = { P1: 4, P2: 3, U1: 0, U2: 2 };
-const documents = allDispatches.flatMap(dispatch => dispatch.stops.map(stop => ({
-  key: `${dispatch.id}:${stop.id}`,
-  stop,
-})));
+const stopKey = (dispatch: DispatchScenario, stop: DispatchStop) => `${dispatch.id}:${stop.id}`;
+const originalDispatches = [...allDispatches, pendingDispatch];
+const flatStops = (dispatches: DispatchScenario[]) => dispatches.flatMap(dispatch => dispatch.stops.map(stop =>
+  ({ key: stopKey(dispatch, stop), stop, dispatch })));
+const documents = flatStops(originalDispatches);
 const baselineIds = Object.fromEntries(documents.map(({ key, stop }) =>
   [key, samples[key] ? `pending:${key}` : `catalog:${baselineByStop[stop.id]}`]));
 
@@ -144,13 +156,12 @@ function createBaseline(): ManagedPlace[] {
     aliases: uniqueAliases(point.name, stops.filter(stop => baselineByStop[stop.id] === index).map(stop => stop.name)),
     type: index >= 3 ? '装货地' : '卸货地',
     status: '已确认',
-    risk: '低风险',
     fence: index === 4 ? '多边形' : '圆形',
     source: index === 1 ? '录入' : '运单信息',
   }));
   const pending = Object.entries(samples).map(([key, sample]): ManagedPlace => {
     const stop = documents.find(document => document.key === key)!.stop;
-    const point = catalog[sample.index]!;
+    const point = sources[sample.index]!;
     return {
       id: `pending:${key}`,
       name: sample.input.name ?? stop.name,
@@ -159,8 +170,9 @@ function createBaseline(): ManagedPlace[] {
       coordinate: point.coordinate,
       type: placeType(stop.role),
       status: '待确认',
-      risk: sample.areas ? '低风险' : '高风险',
+      risk: addressRisk(sample.score, sample.hasPrefecture),
       fence: '圆形',
+      radiusMeters: 100,
       source: '运单信息',
     };
   });
@@ -174,15 +186,30 @@ interface State {
   records: ManagedPlace[];
   links: Record<string, string | null>;
   lastPlaceNumber: number;
+  sampleDispatches: DispatchScenario[];
+  intake: Record<string, { hasCoordinates: boolean; result: '命中已有 POI' | '直接合并' | '新增 POI' }>;
+  fenceReplay: Record<string, DispatchEvent[]>;
+  observedEvents: Record<string, DispatchEvent[]>;
 }
 
 function initial(): State {
-  const defaults: State = { settings: {}, edits: {}, records: createBaseline(), links: {}, lastPlaceNumber: 0 };
+  const defaults: State = { settings: {}, edits: {}, records: createBaseline(), links: {}, lastPlaceNumber: 0,
+    sampleDispatches: [], intake: {}, fenceReplay: {}, observedEvents: {} };
   try {
     const saved = localStorage.getItem(STORAGE);
     if (!saved) return defaults;
     const stored = JSON.parse(saved) as Partial<State> & { added?: Record<string, PoiLocation[]> };
-    if (stored.records) return { ...defaults, ...stored };
+    if (stored.records) {
+      const records = stored.records.map(point => point.status === '已确认' ? { ...point, risk: undefined } : point);
+      for (const stop of ['P1', 'U1']) {
+        const key = `D26103007107:${stop}`;
+        const sampleId = baselineIds[key];
+        if (stored.links?.[key] === undefined && !records.some(point => point.id === sampleId)) {
+          records.push(defaults.records.find(point => point.id === sampleId)!);
+        }
+      }
+      return { ...defaults, ...stored, records };
+    }
     defaults.settings = stored.settings ?? {};
     defaults.edits = stored.edits ?? {};
     for (const [projectId, places] of Object.entries(stored.added ?? {})) {
@@ -198,7 +225,6 @@ function initial(): State {
           aliases: [],
           type: stop ? placeType(stop.role) : '卸货地',
           status: '已确认',
-          risk: '低风险',
           fence: '圆形',
           source: stop ? '录入' : '接口',
         });
@@ -218,7 +244,6 @@ function initial(): State {
           aliases: [],
           type: placeType(stop.role),
           status: '已确认',
-          risk: original?.risk ?? '低风险',
           fence: original?.fence ?? '圆形',
           source: original?.source ?? '录入',
         };
@@ -255,26 +280,144 @@ export const usePoiDemo = defineStore('v31-poi-demo', {
       const sample = samples[key];
       const place = this.records.find(point => point.id === this.placeId(key));
       const snapshot = this.edits[key];
-      const fallback = { name: stop.name, address: '', coordinate: stop.coordinate };
-      if (!place && snapshot) return { ...snapshot, key, role: stop.role, confirmed: true, missedAt: sample?.missedAt };
-      if (place && (place.revised || this.links[key])) {
-        return { ...place, coordinate: place.coordinate ?? stop.coordinate, key, role: stop.role,
-          confirmed: place.status === '已确认', risk: place.status === '待确认' ? place.risk : undefined, missedAt: sample?.missedAt };
+      const replayed = this.fenceReplay[key];
+      const actual = this.observedEvents[key];
+      const missedAt = replayed?.length || actual?.length ? undefined : sample?.missedAt;
+      const fallback = { name: stop.name, address: '', coordinate: stop.coordinate, key, role: stop.role, missedAt };
+      if (!place) return snapshot ? { ...fallback, ...snapshot, confirmed: true } : fallback;
+      const risk = this.intake[key]?.hasCoordinates ? undefined : place.risk;
+      return { ...fallback, ...place, name: place.revised || this.links[key] ? place.name : sample ? sample.input.name ?? '' : stop.name,
+        coordinate: place.coordinate ?? stop.coordinate, confirmed: !risk && place.status === '已确认', linked: true, risk };
+    },
+    async nearestPlace(project: string, point: PlaceFields, excludeId?: string) {
+      const settings = this.settingsFor(project);
+      if (!settings.merge || point.risk || !point.coordinate) return;
+      const role = point.type === '装货地' ? '提货' : '卸货';
+      const candidates = this.places(project, role).filter(item => item.id !== excludeId);
+      const points = [point, ...candidates];
+      const mixed = candidates.some(item => Boolean(item.mapCoordinate) !== Boolean(point.mapCoordinate));
+      const raw = points.filter(item => !item.mapCoordinate).map(item => item.coordinate!);
+      const converted = mixed ? (await asMapCoordinates(raw)).values() : undefined;
+      const comparable = points.map(item => (converted && !item.mapCoordinate ? converted.next().value : item.coordinate)!);
+      return candidates.map((candidate, index) => ({ candidate, distance: poiDistance(comparable[0]!, comparable[index + 1]!) }))
+        .filter(item => item.distance <= settings.radius)
+        .sort((left, right) => left.distance - right.distance)[0]?.candidate;
+    },
+    async createSampleWaybill(sample: PoiWaybillSample, older = false) {
+      const dispatch = poiSampleDispatch(sample, older);
+      if (this.sampleDispatches.some(item => item.id === dispatch.id)) return dispatch;
+      const changed = dispatch.stops[sample.id === 'late-pickup' ? 0 : 1]!;
+      const other = dispatch.stops.find(stop => stop !== changed)!;
+      const input = sampleInput(sample);
+      const match = this.matchPlace(poiSampleProject, changed.role, input);
+      const samplePosition = 'parsedCoordinate' in sample ? sample.parsedCoordinate : demoPoiForAddress(sample.address)?.coordinate;
+      const point: PlaceFields = { name: sample.name, address: sample.address, aliases: [], type: placeType(changed.role),
+        coordinate: input.coordinate ?? samplePosition, status: '已确认', source: '运单信息', fence: '圆形', radiusMeters: 100 };
+      if (!match && !input.coordinate) {
+        point.risk = addressRisk('score' in sample ? sample.score : 72, 'hasPrefecture' in sample && sample.hasPrefecture);
+        point.status = '待确认';
       }
-      if (sample && !validatePoiInput(sample.input)) {
-        return { key, role: stop.role, name: sample.input.name ?? '', address: sample.input.address ?? '',
-          coordinate: catalog[sample.index]!.coordinate, risk: sample.areas ? '低风险' : '高风险', missedAt: sample.missedAt };
+      const target = match ?? (input.coordinate ? await this.nearestPlace(poiSampleProject, point) : undefined);
+      if (this.sampleDispatches.some(item => item.id === dispatch.id)) return dispatch;
+      const validTarget = target && this.records.find(record => record.id === target.id);
+      const id = validTarget?.id ?? this.createPlace(point, poiSampleProject);
+      if (validTarget && !match) this.addAliases(validTarget, point);
+      const otherPlace = this.matchPlace(poiSampleProject, other.role, { name: other.name })
+        ?? this.records.find(record => record.id === `catalog:${baselineByStop[other.id]}`);
+      this.links[stopKey(dispatch, other)] = otherPlace?.id ?? this.createPlace({ ...other, address: '', aliases: [],
+        type: placeType(other.role), status: '已确认', fence: '圆形', source: '运单信息' }, poiSampleProject);
+      this.links[stopKey(dispatch, changed)] = id;
+      this.intake[stopKey(dispatch, changed)] = { hasCoordinates: Boolean(input.coordinate),
+        result: match ? '命中已有 POI' : validTarget ? '直接合并' : '新增 POI' };
+      this.sampleDispatches.push(dispatch);
+      this.persist();
+      return dispatch;
+    },
+    matchPlace(project: string, role: DispatchStop['role'], input: PoiInput) {
+      const name = input.name?.trim();
+      const address = input.address?.trim();
+      return this.records.find(point => point.type === placeType(role) && (!point.projectId || point.projectId === project)
+        && (!address || point.address.trim() === address)
+        && (!name || [point.name, ...point.aliases].some(label => label.trim() === name))
+        && Boolean(name || address) && point.coordinate);
+    },
+    addAliases(target: ManagedPlace, source: PlaceFields) {
+      target.aliases = uniqueAliases(target.name, [...target.aliases, source.name, ...source.aliases]);
+    },
+    async simulatePoiEvent(dispatch: DispatchScenario, type: '进入' | '驶离' | '晚发' | '晚到') {
+      const loading = dispatch.id.startsWith('POI-8') || type === '晚发' || type === '晚到';
+      const stop = dispatch.stops.find(item => item.role === (loading ? '提货' : '卸货'))!;
+      const key = stopKey(dispatch, stop);
+      const place = this.records.find(item => item.id === this.placeId(key));
+      if (!place) return;
+      const late = type === '晚发' || type === '晚到';
+      if (late && place.risk) place.risk = '高风险';
+      const at = `${dispatch.createdAt.slice(5, 10)} ${type === '进入' ? '09:20' : '10:35'}`;
+      const event: DispatchEvent = { id: `poi-observed:${key}:${type}`, title: late ? `装货地${type}` : `${loading ? '装货' : '卸货'}点${type}围栏`,
+        place: stop.name, at, stage: loading ? 'loading' : 'arrived', kind: late ? 'late' : type === '进入' ? 'station' : 'fence',
+        coordinate: late ? undefined : stop.coordinate, risk: late ? '高风险' : undefined,
+        detail: late ? `模拟装货地${type}，检查该地点的 POI 风险。` : '模拟车辆实际进出围栏。' };
+      if (!late && place.risk) {
+        const cleared = { ...place, status: '已确认' as const, risk: undefined };
+        const target = await this.nearestPlace(poiSampleProject, cleared, place.id);
+        if (this.placeId(key) !== place.id) return;
+        Object.assign(place, cleared, { revised: true });
+        if (target && this.records.includes(target) && !target.risk) this.combinePlaces([place], target);
       }
-      return { ...fallback, key, role: stop.role };
+      this.observedEvents[key] = [...(this.observedEvents[key] ?? []).filter(item => item.id !== event.id), event];
+      this.persist();
+      return event;
+    },
+    effectivePoiEvents(dispatch: DispatchScenario) {
+      return dispatch.stops.flatMap(stop => {
+        const key = stopKey(dispatch, stop);
+        const replayed = this.fenceReplay[key];
+        const observed = this.observedEvents[key] ?? [];
+        return [...(replayed ?? []), ...observed.filter(event => replayed === undefined || event.kind === 'late')];
+      });
+    },
+    async adjustPlace(id: string, fields: PlaceFields, project: string, radii: { origin?: number; destination?: number } = {}) {
+      const place = this.records.find(record => record.id === id);
+      if (!place || validatePlace({ ...fields, status: '已确认' }) || (place.type !== fields.type && this.linkedKeys(id).length)) return;
+      const before = JSON.stringify(place);
+      const updated: ManagedPlace = { ...place, ...fields, status: '已确认', risk: undefined, revised: true };
+      const target = place.risk ? await this.nearestPlace(project, updated, id) : undefined;
+      const effective = target ?? updated;
+      const targetBefore = target && JSON.stringify(target);
+      const now = Date.parse(poiSampleNow.replace(' ', 'T') + ':00+08:00');
+      const recent = flatStops([...originalDispatches, ...this.sampleDispatches]).filter(({ key, dispatch }) => {
+        const created = Date.parse(dispatch.createdAt.replace(' ', 'T') + ':00+08:00');
+        return this.placeId(key) === id && created >= now - 7 * 24 * 60 * 60 * 1000 && created <= now;
+      });
+      const replays = await Promise.all(recent.map(async ({ key, dispatch, stop }) => {
+        const center = key === 'D26102707106:U1' ? [119.01514, 42.35225] as Coordinate : stop.coordinate;
+        const points: PoiTrackPoint[] = demoPoiTrack(center, dispatch.createdAt.slice(0, 10));
+        const radius = (stop.role === '提货' ? radii.origin : radii.destination) ?? 5000;
+        const events = await replayPoiFence(key, stop, effective, points, radius, poiDistance);
+        return { key, events };
+      }));
+      if (!this.records.includes(place) || JSON.stringify(place) !== before
+        || (target && (!this.records.includes(target) || JSON.stringify(target) !== targetBefore))) throw new Error('地点已更新，请重新打开并核对。');
+      Object.assign(place, updated);
+      if (target) this.combinePlaces([place], target);
+      for (const { key, events } of replays) {
+        this.fenceReplay[key] = events;
+        this.observedEvents[key] = (this.observedEvents[key] ?? []).filter(event => event.kind === 'late');
+      }
+      const orderIds = new Set(recent.flatMap(({ stop, dispatch }) => dispatch.waybills
+        .filter(order => [order.pickupId, order.deliveryId].includes(stop.id)).map(order => order.id)));
+      this.persist();
+      return { name: effective.name, merged: Boolean(target), waybills: orderIds.size,
+        events: replays.reduce((total, item) => total + item.events.length, 0) };
     },
     places(project: string, role: DispatchStop['role']) {
-      return this.records.filter((point): point is ManagedPlace & PoiLocation => point.status === '已确认'
+      return this.records.filter((point): point is ManagedPlace & PoiLocation => point.status === '已确认' && !point.risk
         && Boolean(point.coordinate) && point.type === placeType(role) && (!point.projectId || point.projectId === project));
     },
     syncSample(project: string) {
       const point: PlaceFields = {
         name: '赤峰全达家电客户收货点', address: '内蒙古自治区赤峰市红山区物流园东门 2 号库',
-        coordinate: [119.0137, 42.3518], aliases: [], type: '卸货地', status: '已确认', risk: '低风险', fence: '圆形', source: '接口',
+        coordinate: [119.0137, 42.3518], aliases: [], type: '卸货地', status: '已确认', fence: '圆形', source: '接口',
       };
       const exists = this.records.some(record => record.projectId === project && placeIdentity(point) === placeIdentity(record));
       if (!exists) this.createPlace(point, project);
@@ -299,55 +442,28 @@ export const usePoiDemo = defineStore('v31-poi-demo', {
       this.persist();
       return added;
     },
-    updatePlace(id: string, fields: PlaceFields) {
-      const point = this.records.find(record => record.id === id);
-      if (!point || validatePlace(fields) || (point.type !== fields.type && this.linkedKeys(id).length)) return false;
-      Object.assign(point, fields, { revised: true });
-      this.persist();
-      return true;
-    },
     mergePlaces(ids: string[], targetId: string) {
       const selected = this.records.filter(point => ids.includes(point.id));
       const target = selected.find(point => point.id === targetId);
       if (!target || selected.length < 2 || selected.length !== new Set(ids).size
-        || selected.some(point => point.type !== target.type)) return false;
-      const absorbed = selected.filter(point => point.id !== targetId);
-      target.aliases = uniqueAliases(target.name, [...target.aliases, ...absorbed.flatMap(point => [point.name, ...point.aliases])]);
-      target.risk = selected.some(point => point.risk === '高风险') ? '高风险' : '低风险';
-      for (const point of absorbed) {
-        for (const key of this.linkedKeys(point.id)) this.links[key] = targetId;
-      }
-      target.revised = true;
-      this.records = this.records.filter(point => !absorbed.includes(point));
+        || selected.some(point => point.type !== target.type || point.risk)) return false;
+      this.combinePlaces(selected.filter(point => point.id !== targetId), target);
       this.persist();
       return true;
     },
-    deletePlace(id: string) {
-      for (const key of this.linkedKeys(id)) {
-        const document = documents.find(item => item.key === key);
-        if (document) {
-          const { stop } = document;
-          const { name, address, coordinate, mapCoordinate, confirmed } = this.resolve(key.slice(0, key.lastIndexOf(':')), stop);
-          if (confirmed) this.edits[key] = { name, address, coordinate, mapCoordinate };
-        }
-        this.links[key] = null;
+    combinePlaces(absorbed: ManagedPlace[], target: ManagedPlace) {
+      for (const point of absorbed) {
+        this.addAliases(target, point);
+        for (const key of this.linkedKeys(point.id)) this.links[key] = target.id;
       }
+      target.revised = true;
+      this.records = this.records.filter(point => !absorbed.includes(point));
+    },
+    deletePlace(id: string) {
+      if (this.linkedKeys(id).length) return false;
       this.records = this.records.filter(point => point.id !== id);
       this.persist();
-    },
-    save(project: string, point: PoiStop, location: PlaceFields, target?: ManagedPlace) {
-      const previous = this.records.find(record => record.id === this.placeId(point.key));
-      const id = target?.id ?? this.createPlace({
-        ...location, type: placeType(point.role), status: '已确认', source: '录入',
-      }, project);
-      const saved = this.records.find(record => record.id === id)!;
-      saved.aliases = uniqueAliases(saved.name, [...saved.aliases, ...location.aliases, location.name, point.name]);
-      this.links[point.key] = id;
-      delete this.edits[point.key];
-      if (previous?.status === '待确认' && previous.id !== id && !this.linkedKeys(previous.id).length) {
-        this.records = this.records.filter(record => record.id !== previous.id);
-      }
-      this.persist();
+      return true;
     },
     persist() {
       try { localStorage.setItem(STORAGE, JSON.stringify(this.$state)); } catch { /* Keep session state. */ }

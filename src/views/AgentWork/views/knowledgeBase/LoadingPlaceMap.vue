@@ -11,6 +11,7 @@ const props = defineProps<{
   mapCoordinate?: boolean;
   path?: Coordinate[];
   polygon: boolean;
+  radius?: number;
   focus: number;
 }>();
 const emit = defineEmits<{ pick: [point: Coordinate]; 'update:path': [path: Coordinate[]]; drawing: [active: boolean] }>();
@@ -23,6 +24,7 @@ const error = ref('');
 let amap: typeof AMap | undefined;
 let map: AMap.Map | undefined;
 let marker: AMap.Marker | undefined;
+let circle: AMap.Circle | undefined;
 let boundary: AMap.Polygon | AMap.Polyline | undefined;
 let vertexMarkers: AMap.Marker[] = [];
 let revision = 0;
@@ -58,6 +60,8 @@ async function paintPoint(focus: boolean) {
   if (!map || !amap) return;
   const request = ++revision;
   if (marker) map.remove(marker);
+  if (circle) map.remove(circle);
+  circle = undefined;
   marker = undefined;
   let position = props.coordinate;
   if (position && !props.mapCoordinate) {
@@ -72,9 +76,14 @@ async function paintPoint(focus: boolean) {
   if (position) {
     marker = new amap.Marker({ position, title: '装卸货地点', bubble: true });
     map.add(marker);
+    if (!props.polygon && props.radius && props.radius > 0) {
+      circle = new amap.Circle({ center: position, radius: props.radius, strokeColor: '#215db0', fillColor: '#3b82f6', fillOpacity: 0.19, bubble: true });
+      map.add(circle);
+    }
   }
   if (!focus) return;
-  if (boundary) map.setFitView(marker ? [boundary, marker] : [boundary], true, [48, 54, 48, 54], 17);
+  if (circle) map.setFitView([circle], true, [36, 36, 36, 36], 16);
+  else if (boundary) map.setFitView(marker ? [boundary, marker] : [boundary], true, [48, 54, 48, 54], 17);
   else if (position) map.setZoomAndCenter(16, position);
 }
 
@@ -138,6 +147,8 @@ onBeforeUnmount(() => {
   map?.destroy();
   map = undefined;
 });
+watch(() => [props.radius, props.polygon], () => { void paintPoint(true); });
+
 </script>
 
 <template>
