@@ -56,7 +56,7 @@ onBeforeUnmount(() => { sequence.value++; clearTimeout(timeout); window.removeEv
 </script>
 <template><main class="dh-embed">
   <HumanWidget v-if="design && isChat" :design="design" @resize="open => notify('iov-human:size', { open })"/>
-  <Experience v-else-if="design" :design="design"/>
+  <Experience v-else-if="design" :design="design" embedded/>
   <p v-else class="dh-unavailable" role="status">{{notice}}</p>
 </main></template>
 <style>

@@ -13,6 +13,7 @@ type ImportMode = 'create' | 'merge';
 
 const props = defineProps<{
   fileNames: string[];
+  busy?: boolean;
   importedCount: number;
   initialMode?: ImportMode;
   open: boolean;
@@ -34,7 +35,7 @@ const maxProjectNameLength = 20;
 const projectNameLength = computed(() => Array.from(projectName.value).length);
 const selectedProject = computed(() => props.projects.find((project) => project.id === selectedProjectId.value));
 const canConfirm = computed(() =>
-  importMode.value === 'create' ? Boolean(projectName.value.trim()) : Boolean(selectedProjectId.value),
+  !props.busy && (importMode.value === 'create' ? Boolean(projectName.value.trim()) : Boolean(selectedProjectId.value)),
 );
 const fileSummary = computed(() => {
   if (props.fileNames.length === 0) return '已识别运单列表';
@@ -75,8 +76,8 @@ function confirmImport() {
 </script>
 
 <template>
-  <AppDialog :model-value="open" title="保存运单并持续跟踪" width="640px" @update:model-value="emit('cancel')" @opened="projectNameInputRef?.focus()">
-        <p class="dialog-description">已识别为运单列表。保存到项目后，可持续监控在途状态并针对这些运单问答。</p>
+  <AppDialog :model-value="open" title="保存运单到项目" width="640px" @update:model-value="emit('cancel')" @opened="projectNameInputRef?.focus()">
+        <p class="dialog-description">已识别为运单列表。保存到项目后，可在该项目的看板中查看统计和运单明细。</p>
         <div class="space-y-5">
           <div class="flex items-center gap-3 bg-[#f7f7f5] px-3.5 py-3">
             <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-white text-emerald-700 shadow-sm">
@@ -84,7 +85,7 @@ function confirmImport() {
             </span>
             <div class="min-w-0 flex-1">
               <div class="truncate text-sm font-medium text-slate-900">{{ fileSummary }}</div>
-              <div class="mt-0.5 text-xs text-slate-500">识别 {{ importedCount }} 条运单 · 运单号、车牌号、装卸货地、计划时间</div>
+              <div class="mt-0.5 text-xs text-slate-500">识别 {{ importedCount }} 条运单</div>
             </div>
             <span class="shrink-0 text-xs font-medium text-emerald-700">识别完成</span>
           </div>
@@ -158,7 +159,7 @@ function confirmImport() {
               </option>
             </select>
             <div v-if="selectedProject" class="mt-2 flex items-center justify-between gap-3 text-xs text-slate-500">
-              <span>导入后预计 {{ selectedProject.total + importedCount }} 单</span>
+              <span>同一运单号将更新已有记录</span>
               <span class="rounded border px-1.5 py-0.5 font-medium" :class="badgeToneClass(projectStatusTone(selectedProject.status))">
                 {{ selectedProject.status }}
               </span>
@@ -169,7 +170,7 @@ function confirmImport() {
         <template #footer><div class="dialog-footer">
           <span class="dialog-note">保存后不会切换当前会话</span>
           <div class="dialog-actions">
-            <button type="button" class="dialog-button" @click="emit('cancel')">
+            <button type="button" class="dialog-button"  :disabled="busy" @click="emit('cancel')">
               暂不保存
             </button>
             <button

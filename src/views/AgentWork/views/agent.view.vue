@@ -1,9 +1,9 @@
 <script lang="ts" setup>
 import WorkspaceHeadingIcon from '../component/workspaceHeadingIcon.vue';
-import type { AgentResultLink, ChatMessage, TimelineEvent } from '../interface';
+import type { AgentResultLink, ChatMessage, Order, TimelineEvent } from '../interface';
 
 import { storeToRefs } from 'pinia';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 
 import { Icon } from '@packages/icon';
 
@@ -20,6 +20,7 @@ import { ElMessage } from 'element-plus';
 import { getRiskOrders, badgeToneClass } from '../utils';
 import { strokeIconPaths } from '../strokeIconPaths';
 import { useAgentWorkNav } from '../useAgentWorkNav';
+import { readWaybillFiles } from '../projectWaybillSource';
 import WaybillImportDialog from '../component/waybillImport.dialog.vue';
 import AnalysisReportView from './analysisReport.view.vue';
 import ProjectMonitors from '../component/projectMonitors.comp.vue';
@@ -95,7 +96,7 @@ interface NewConversationGuide {
 
 interface PendingWaybillImport {
   files: File[];
-  importedCount: number;
+  rows: Order[];
   preferredMode?: 'create' | 'merge';
   preferredProjectId?: string;
   source: 'regular' | 'waybill';
@@ -134,8 +135,8 @@ const newConversationGuides: NewConversationGuide[] = [
     iconClass: 'bg-blue-50 text-blue-600',
   },
   {
-    title: '导入运单监控在途',
-    description: '批量导入 · 自动监控',
+    title: '导入运单',
+    description: '批量导入 · 项目归集',
     prompt: waybillImportPrompt,
     icon: strokeIconPaths.upload,
     iconClass: 'bg-violet-50 text-violet-600',
@@ -172,7 +173,7 @@ let attachmentReadGeneration = 0;
 const isFileDragActive = ref(false);
 const isRightPanelVisible = ref(false);
 const filePickerPurpose = ref<'excel' | 'regular' | 'waybill'>('regular');
-const pendingWaybillImport = ref<PendingWaybillImport | null>(null);
+const pendingWaybillImport = shallowRef<PendingWaybillImport | null>(null);
 const filePickerAccept = computed(() =>
   filePickerPurpose.value === 'excel' ? '.xls,.xlsx' : filePickerPurpose.value === 'waybill' ? '.csv,.xls,.xlsx' : undefined,
 );
@@ -252,28 +253,39 @@ function isWaybillListFile(file: File, purpose: 'regular' | 'waybill') {
   return /(?:运单|订单|货单|发运|运输|在途|车辆|物流|tms|waybill|order|shipment)/i.test(waybillSignal);
 }
 
-function openWaybillImportGuide(files: File[], purpose: 'regular' | 'waybill') {
+async function openWaybillImportGuide(files: File[], purpose: 'regular' | 'waybill') {
   if (purpose !== 'waybill') return;
   const waybillFiles = files.filter((file) => isWaybillListFile(file, purpose));
-  if (waybillFiles.length === 0) return;
-  pendingWaybillImport.value = {
-    files: waybillFiles,
-    importedCount: 128,
-    preferredMode: 'create',
-    source: purpose,
-  };
+  if (!waybillFiles.length) return;
+  const rows = await parseWaybillImport(waybillFiles);
+  if (rows) pendingWaybillImport.value = { files: waybillFiles, rows, preferredMode: 'create', source: purpose };
+}
+
+async function parseWaybillImport(files: File[]) {
+  const generation = ++attachmentReadGeneration, project = store.currentProjectId;
+  readingAttachments.value = true;
+  try {
+    const rows = await readWaybillFiles(files);
+    if (generation === attachmentReadGeneration && project === store.currentProjectId) return rows;
+  } catch (error) {
+    if (generation === attachmentReadGeneration) ElMessage.warning(error instanceof Error ? error.message : '无法读取运单文件。');
+  } finally {
+    if (generation === attachmentReadGeneration) readingAttachments.value = false;
+  }
 }
 
 function isDeferredWaybillImportRequest(text: string, files: File[]) {
-  if (!files.some(isExcelFile)) return false;
+  if (!files.some(isSpreadsheetFile)) return false;
   const normalized = text.replace(/\s+/g, '');
   const hasImportAction = /(?:导入|合并|并入|加入|追加)/.test(normalized);
   const hasMergeDestination = /(?:合并|并入|加入|追加|导入)(?:到|至|进)|(?:项目).*(?:导入|合并|并入|加入|追加)/.test(normalized);
   return hasImportAction && hasMergeDestination;
 }
 
-function startDeferredWaybillImport(text: string, files: File[]) {
-  const excelFiles = files.filter(isExcelFile);
+async function startDeferredWaybillImport(text: string, files: File[]) {
+  const excelFiles = files.filter(isSpreadsheetFile);
+  const rows = await parseWaybillImport(excelFiles);
+  if (!rows) return false;
   const sourceFileNames = excelFiles.map((file) => file.name);
   const attachmentText = `附件：${sourceFileNames.join('、')}`;
   const raw = `${text}\n${attachmentText}`;
@@ -292,22 +304,23 @@ function startDeferredWaybillImport(text: string, files: File[]) {
       progressMode: true,
       steps: [
         { title: '读取 Excel', text: `已读取 ${sourceFileNames.length} 个 Excel 文件，开始分析工作表和表头。` },
-        { title: '识别表格结构', text: '识别出 128 行业务数据，并完成字段类型和空值检查。' },
-        { title: '判断运单语义', text: '发现运单号、车牌号、装货地、卸货地和运单开始时间等运单字段。' },
+        { title: '识别表格结构', text: '已读取运单编号并合并重复记录。' },
+        { title: '判断运单语义', text: '已保留表格中提供的运单字段，未填内容保持为空。' },
         { title: '校验导入条件', text: '运单语义及必填字段满足项目导入要求，准备选择保存方式。' },
       ],
-      result: '解析完成：已识别为运单列表，可新建项目或合并到现有项目进行持续跟踪。',
+      result: '解析完成：已识别为运单列表，可新建项目或合并到现有项目，在看板中查看统计和明细。',
     },
     () => {
       pendingWaybillImport.value = {
         files: excelFiles,
-        importedCount: 128,
+        rows,
         preferredMode: 'merge',
         preferredProjectId: matchedProject?.id,
         source: 'regular',
       };
     },
   );
+  return true;
 }
 
 function selectNewConversationGuide(guide: NewConversationGuide) {
@@ -355,15 +368,20 @@ function cancelWaybillImport() {
   pendingWaybillImport.value = null;
 }
 
-function confirmWaybillImport(payload: { mode: 'create' | 'merge'; projectId: string; projectName: string }) {
+async function confirmWaybillImport(payload: { mode: 'create' | 'merge'; projectId: string; projectName: string }) {
   const pendingImport = pendingWaybillImport.value;
   if (!pendingImport) return;
   const sourceFileNames = pendingImport.files.map((file) => file.name);
-  if (payload.mode === 'create') {
-    store.createImportedWaybillProject(payload.projectName, pendingImport.importedCount, sourceFileNames);
-  } else {
-    store.mergeImportedWaybills(payload.projectId, pendingImport.importedCount);
-  }
+  if (readingAttachments.value) return;
+  readingAttachments.value = true;
+  try {
+    if (payload.mode === 'create') await store.createImportedWaybillProject(payload.projectName, pendingImport.rows, sourceFileNames);
+    else await store.mergeImportedWaybills(payload.projectId, pendingImport.rows);
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '未能保存项目运单，请重试。');
+    return;
+  } finally { readingAttachments.value = false; }
+  if (pendingWaybillImport.value !== pendingImport) return;
 
   const importedFileKeys = new Set(pendingImport.files.map((file) => `${file.name}-${file.size}-${file.lastModified}`));
   uploadedFiles.value = uploadedFiles.value.filter((file) => !importedFileKeys.has(`${file.name}-${file.size}-${file.lastModified}`));
@@ -400,9 +418,10 @@ async function sendComposerMessage() {
 
   if (uploadedFiles.value.length > 0) {
     if (text && !hasVehiclePredictionIntent(text) && isDeferredWaybillImportRequest(text, uploadedFiles.value)) {
-      startDeferredWaybillImport(text, uploadedFiles.value);
-      uploadedFiles.value = [];
-      agentInput.value = '';
+      if (await startDeferredWaybillImport(text, uploadedFiles.value)) {
+        uploadedFiles.value = [];
+        agentInput.value = '';
+      }
       return;
     }
     const attachmentText = `附件：${uploadedFiles.value.map((file) => file.name).join('、')}`;
@@ -1443,8 +1462,9 @@ onBeforeUnmount(() => {
   </div>
   <WaybillImportDialog
     :file-names="pendingWaybillImport?.files.map((file) => file.name) ?? []"
-    :imported-count="pendingWaybillImport?.importedCount ?? 0"
+    :imported-count="pendingWaybillImport?.rows.length ?? 0"
     :initial-mode="pendingWaybillImport?.preferredMode"
+    :busy="readingAttachments"
     :open="Boolean(pendingWaybillImport)"
     :preferred-project-id="pendingWaybillImport?.preferredProjectId"
     :projects="store.projects"

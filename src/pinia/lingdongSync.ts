@@ -5,13 +5,14 @@ import { usePhase1 } from './phase1';
 export interface LingdongOrder {
   customerId: string; orderId: string; plate: string; driver: string; updatedAt: number;
   origin: P1Order['origin']; destination: P1Order['destination']; plannedDeparture: number; plannedArrival: number;
+  sample?: boolean;
   network: 'registered' | 'unregistered' | 'unknown';
 }
 const sourcePlace = (name: string, lat: number, lon: number, regionCode: string) => ({ name, lat, lon, regionCode, radiusMeters: 5000, coordinateSystem: 'gcj02' as const });
 // 只读接口适配器样例，不包含向灵动创建、修改或回写运单的能力。
 export function readLingdongSample(batch: number, at: number): LingdongOrder[] {
   const numbers = batch === 0 ? [1, 2, 3] : [batch + 3];
-  return numbers.map(n => ({ customerId: 'CUSTOMER-CURRENT', orderId: `LD260${String(n).padStart(3, '0')}`, plate: `鲁B${62000 + n}`, driver: `运输司机${n}`, updatedAt: at,
+  return numbers.map(n => ({ sample: true, customerId: 'CUSTOMER-CURRENT', orderId: `LD260${String(n).padStart(3, '0')}`, plate: `鲁B${62000 + n}`, driver: `运输司机${n}`, updatedAt: at,
     origin: sourcePlace('青岛黄岛装货仓', 35.96, 120.17, '370211'), destination: sourcePlace('济南历城配送仓', 36.68, 117.10, '370112'),
     plannedDeparture: at + 3600000, plannedArrival: at + 7 * 3600000, network: n === 3 ? 'unregistered' : 'registered' }));
 }
@@ -42,12 +43,13 @@ export const useLingdongSync = defineStore('lingdong-inbound-v260', {
           const local = monitoring.orders.find(order => order.id === existing.orderId);
           if (local) {
             local.sourceUpdatedAt = row.updatedAt;
+            local.sample = row.sample;
             if (row.network === 'unregistered') monitoring.identifyUnregistered(local.id, '灵动车辆入网查询', '明确返回车辆未入网');
             monitoring.allLog(local, '配置', '已获取灵动源单新版本，保留源字段快照；本地状态、实际节点、路线及原项目归属不变，不回写灵动。');
           }
           updated++; continue;
         }
-        const ok = monitoring.createOrder({ id: row.orderId, projectId: this.defaultProjectId, plate: row.plate, plateColor: 2, driver: row.driver, source: '灵动同步', sourceKey: key, sourceUpdatedAt: row.updatedAt,
+        const ok = monitoring.createOrder({ id: row.orderId, projectId: this.defaultProjectId, plate: row.plate, plateColor: 2, driver: row.driver, source: '灵动同步', sourceKey: key, sourceUpdatedAt: row.updatedAt, sample: row.sample,
           origin: row.origin, destination: row.destination, plannedDeparture: row.plannedDeparture, plannedArrival: row.plannedArrival,
           network: { status: row.network, checkedAt: monitoring.now, source: '灵动车辆入网查询', reason: row.network === 'unregistered' ? '明确返回车辆未入网' : '源接口返回车辆入网信息' } });
         if (!ok) { this.failed.push(`${row.orderId}：${monitoring.error}`); continue; }

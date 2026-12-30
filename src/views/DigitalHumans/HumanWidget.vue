@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue';
 import { Icon } from '@packages/icon';
-import bot from '@/assets/imgs/digital-dispatcher.webp';
+import bot from '@/assets/imgs/daka-chat-75@2x.png';
 import { strokeIconPaths as icons } from '../AgentWork/strokeIconPaths';
 import { interpret, makeBoard, report, topics, type Board, type Design, type Message } from './model';
 import './studio.css';
-const props=defineProps<{design:Design}>();
+const props=defineProps<{design:Design;launcherAvatar?:string}>();
 const emit=defineEmits<{resize:[open:boolean]}>();
 const open=ref(false),input=ref(''),focus=ref<Board>(),history=ref<Message[]>([]);
 const composer=ref<HTMLTextAreaElement>(),log=ref<HTMLElement>(),launcher=ref<HTMLButtonElement>();
@@ -39,9 +39,11 @@ function send(){
 </script>
 <template>
   <div class="dh-widget" :class="{'dh-compact':design.compact}" :style="{'--dh-accent':design.color,'--dh-radius':(design.radius??8)+'px'}" @keydown.esc="toggle(false)">
-    <button v-if="!open" ref="launcher" type="button" class="dh-launcher" :aria-label="'打开'+design.name" :title="design.name" @click="toggle(true)">
-      <img :src="bot" alt="" class="dh-mascot"/>
-      <span class="dh-logo"><img v-if="design.logo" :src="design.logo" alt="企业标识"/><b v-else>{{design.company.slice(0,2)}}</b></span>
+    <button v-if="!open" ref="launcher" type="button" class="dh-launcher" :aria-label="'打开'+design.name" :title="design.projectName + ' · ' + design.name" @click="toggle(true)">
+      <span class="dh-robot">
+        <img :src="launcherAvatar || bot" alt="" class="dh-mascot"/>
+        <span class="project-tag" :title="design.projectName">{{design.projectName}}</span>
+      </span>
       <span class="dh-launch-name">{{design.name}}</span>
     </button>
     <section v-else class="dh-window" :aria-label="design.name">

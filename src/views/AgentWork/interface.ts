@@ -24,7 +24,7 @@ export interface P1Place {name:string;lat:number;lon:number;radiusMeters:number;
 export interface P1Correction {at:number;reason:string;before:string;after:string;operator:string}
 export interface P1Order {
  actualTrack?:{lat:number;lon:number;at:number}[];
- network?:OrderNetwork; billingExempt?:boolean; billingExemptReason?:string; sourceKey?:string; sourceUpdatedAt?:number; routePlan?:OrderRoutePlan;
+ network?:OrderNetwork; billingExempt?:boolean; billingExemptReason?:string; sourceKey?:string; sourceUpdatedAt?:number; sample?:boolean; routePlan?:OrderRoutePlan;
  id:string;projectId:string;plate:string;plateColor:1|2;driver:string;source:string;
  origin:P1Place;destination:P1Place;plannedDeparture:number|null;plannedArrival:number|null;
  initialization?:{at:number;state:P1State;basis:string};

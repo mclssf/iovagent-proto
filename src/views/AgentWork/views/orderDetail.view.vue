@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import WorkspaceHeadingIcon from '../component/workspaceHeadingIcon.vue';
-import type { TimelineEvent } from '../interface';
+import { reportRoute, type ReportWaybill } from '@/views/DigitalHumans/waybillData';
+import type { Order, TimelineEvent } from '../interface';
 
 import { Icon } from '@packages/icon';
 import { ElSwitch } from 'element-plus';
@@ -19,16 +20,18 @@ import { detailEventConclusion, detailEventDuration, detailEventSupplement, deta
 import { evidenceEnterpriseName } from '../waybillEvidence';
 import { mountTransportMapWatermark } from '../transportMapWatermark';
 
+// The parent keys each report detail by waybill ID. Never change the workspace selection here.
+const { reportOrder: row } = defineProps<{ reportOrder?: ReportWaybill }>();
 const store = agentWorkData();
 const route = useRoute();
 const monitoring = usePhase1();
-watch(() => [route.query.projectId, route.query.orderId], ([projectId, orderId]) => {
+if (!row) watch(() => [route.query.projectId, route.query.orderId], ([projectId, orderId]) => {
   const project = store.projects.find(item => item.id === projectId);
   if (project && store.currentProjectId !== project.id) store.switchProject(project);
   const record = store.currentProjectOrders.find(item => item.id === orderId);
   if (record) store.setSelectedOrder(record);
 }, { immediate: true });
-const monitoredOrder = monitoring.orders.find(item => item.id === store.selectedOrder.id);
+const monitoredOrder = row ? undefined : monitoring.orders.find(item => item.id === store.selectedOrder.id);
 const monitoredEvents = monitoring.events.filter(item => item.orderId === monitoredOrder?.id);
 const positionedEvents = monitoredEvents.filter(event => event.target || event.position);
 const mapRef = ref<HTMLDivElement | null>(null);
@@ -37,8 +40,19 @@ const routeDuration = ref('--');
 const watermarkEnabled = ref(false);
 const selectedEventId = ref<number | null>(null);
 const expandedEvents = ref<number[]>([]);
-const order = computed(() => store.currentDetailOrder);
-const summaryFields = computed(() => [
+const order = computed<Partial<Order>>(() => row ? {
+  id: row.id, plate: row.plate, carrier: row.carrier, status: row.status,
+  route: row.from + ' → ' + row.to, risk: row.risk,
+  riskTags: row.connected===false ? ['车辆未入网'] : [],
+} : store.currentDetailOrder);
+const summaryFields = computed<{label:string;value:string;wide?:boolean}[]>(() => row ? [
+  { label: '车牌号', value: row.plate }, { label: '监听状态', value: row.listening==null?'—':row.listening ? '监听中' : '未监听' },
+  { label: '承运商', value: row.carrier }, { label: '是否入网', value: row.connected==null?'—':row.connected ? '是' : '否' },
+  { label: '起始省 / 起始市', value: row.fromProvince + ' / ' + row.fromCity },
+  { label: '目的省 / 目的市', value: row.toProvince + ' / ' + row.toCity },
+  { label: '开始日期', value: row.date }, { label: '车辆籍贯', value: row.home },
+  { label: '行驶里程', value: !Number.isFinite(row.km)?'—':row.km + ' km' }, { label: '监控时长', value: !Number.isFinite(row.hours)?'—':row.hours + ' 小时' },
+] : [
   { label: '车牌', value: order.value.plate },
   { label: '司机', value: order.value.driver },
   { label: '承运商', value: order.value.carrier, wide: true },
@@ -59,7 +73,7 @@ let disposed = false;
 let mapResizeObserver: ResizeObserver | undefined;
 let resizeFrame = 0;
 const mapMarkers: { content: HTMLElement; open: () => void }[] = [];
-const eventMarkerIndexes: Record<number, number> = monitoredOrder ? Object.fromEntries(monitoredEvents.flatMap((event, index) => positionedEvents.includes(event) ? [[index + 1, positionedEvents.indexOf(event) + 1]] : [])) : { 1: 0, 2: 0, 3: 1, 4: 2, 5: 3, 6: 5 };
+const eventMarkerIndexes: Record<number, number> = row ? {} : monitoredOrder ? Object.fromEntries(monitoredEvents.flatMap((event, index) => positionedEvents.includes(event) ? [[index + 1, positionedEvents.indexOf(event) + 1]] : [])) : { 1: 0, 2: 0, 3: 1, 4: 2, 5: 3, 6: 5 };
 
 function fitMap() {
   if (!disposed && mapInstance && (routeOverlay || fenceOverlays.length)) mapInstance.setFitView([...plannedOverlays, ...actualOverlays, ...fenceOverlays], true, watermark?.padding() ?? (monitoredOrder ? [90, 130, 90, 130] : [60, 60, 60, 60]));
@@ -69,6 +83,7 @@ function syncWatermark() {
   watermark?.destroy();
   watermark = undefined;
   if (!mapInstance || !mapReady.value) return;
+  if (row) { fitMap(); return; }
   if (watermarkEnabled.value) {
     const order = store.currentDetailOrder;
     watermark = mountTransportMapWatermark(mapInstance, {
@@ -164,12 +179,15 @@ const baseMapPoints: MapPoint[] = [
   },
 ];
 
-const routeWaypoints: GpsCoordinate[] = monitoredOrder ? [[monitoredOrder.origin.lat, monitoredOrder.origin.lon], [monitoredOrder.destination.lat, monitoredOrder.destination.lon]] : baseWaypoints;
-const mapPoints: MapPoint[] = monitoredOrder ? [
+const routeWaypoints: GpsCoordinate[] = row ? reportRoute(row) : monitoredOrder ? [[monitoredOrder.origin.lat, monitoredOrder.origin.lon], [monitoredOrder.destination.lat, monitoredOrder.destination.lon]] : baseWaypoints;
+const mapPoints: MapPoint[] = row ? [
+  { name: '起始市 · ' + row.fromCity, coord: routeWaypoints[0], desc: row.from, tone: 'start' },
+  { name: '目的市 · ' + row.toCity, coord: routeWaypoints[1], desc: row.to, tone: 'end' },
+] : monitoredOrder ? [
   { name: `装货地 · ${monitoredOrder.origin.name}`, coord: routeWaypoints[0]!, desc: '运单装货地点', tone: 'start' },
   ...positionedEvents.map((event): MapPoint => { const place = event.target === 'destination' ? monitoredOrder.destination : event.target === 'origin' ? monitoredOrder.origin : event.position!; return { name: event.address, coord: [place.lat, 'lon' in place ? place.lon : 0], desc: event.result, tone: event.type === 'fence' ? 'start' : 'warn' }; }),
-  ...(monitoredOrder.network?.status !== 'unregistered' && monitoredOrder.actualTrack?.length ? [{ name: '当前位置', coord: [monitoredOrder.actualTrack.at(-1)!.lat, monitoredOrder.actualTrack.at(-1)!.lon] as GpsCoordinate, desc: `定位时间：${dateText(monitoredOrder.actualTrack.at(-1)!.at)}`, tone: 'current' as const }] : []),
-  { name: `卸货地 · ${monitoredOrder.destination.name}`, coord: routeWaypoints.at(-1)!, desc: '运单卸货地点', tone: 'end' },
+  ...(monitoredOrder.network?.status !== 'unregistered' && monitoredOrder.actualTrack?.length ? [{ name: '当前位置', coord: [monitoredOrder.actualTrack[monitoredOrder.actualTrack.length - 1]!.lat, monitoredOrder.actualTrack[monitoredOrder.actualTrack.length - 1]!.lon] as GpsCoordinate, desc: `定位时间：${dateText(monitoredOrder.actualTrack[monitoredOrder.actualTrack.length - 1]!.at)}`, tone: 'current' as const }] : []),
+  { name: `卸货地 · ${monitoredOrder.destination.name}`, coord: routeWaypoints[routeWaypoints.length - 1]!, desc: '运单卸货地点', tone: 'end' },
 ] : baseMapPoints;
 
 function eventTone(event: TimelineEvent) {
@@ -291,10 +309,12 @@ async function initMap() {
   if (!mapRef.value || mapInstance) return;
 
   try {
+    if (row && routeWaypoints.some(point => !point)) throw Error('缺少城市坐标');
     const amap = await loadAMap(['AMap.Driving', 'AMap.ToolBar']);
-    const convert = (coordinates: AMapCoordinate[]) => monitoredOrder?.origin.coordinateSystem === 'gcj02' ? Promise.resolve(coordinates) : convertGpsCoordinates(amap, coordinates);
-    const convertedWaypoints = await convert([routeWaypoints[0]!, routeWaypoints.at(-1)!].map(([lat, lng]) => [lng, lat]));
-    const actualCoordinates: AMapCoordinate[] = monitoredOrder
+    if (disposed) return;
+    const convert = (coordinates: AMapCoordinate[]) => row || monitoredOrder?.origin.coordinateSystem === 'gcj02' ? Promise.resolve(coordinates) : convertGpsCoordinates(amap, coordinates);
+    const convertedWaypoints = await convert([routeWaypoints[0]!, routeWaypoints[routeWaypoints.length - 1]!].map(([lat, lng]) => [lng, lat]));
+    const actualCoordinates: AMapCoordinate[] = row ? [] : monitoredOrder
       ? (monitoredOrder.network?.status === 'unregistered' ? [] : (monitoredOrder.actualTrack ?? []).filter(point => point.at <= monitoring.now).sort((a,b) => a.at-b.at).map(point => [point.lon, point.lat]))
       : baseFallback.slice(0, -1).map(([lat, lng]) => [lng, lat]);
     const convertedActual = actualCoordinates.length > 1 ? await convert(actualCoordinates) : [];
@@ -303,7 +323,7 @@ async function initMap() {
     markerCoordinates = convertedMarkers;
 
     mapInstance = new amap.Map(mapRef.value, {
-      center: monitoredOrder ? convertedWaypoints[0] : [117.15, 27.35],
+      center: row || monitoredOrder ? convertedWaypoints[0] : [117.15, 27.35],
       mapStyle: 'amap://styles/macaron',
       viewMode: '2D',
       zoom: 6,
@@ -329,8 +349,8 @@ async function initMap() {
       mapReady.value = true;
     } catch {
       if (disposed) return;
-      routeDistance.value = monitoredOrder ? '--' : '约 1,650 km';
-      routeDuration.value = monitoredOrder ? '--' : '约 22h';
+      routeDistance.value = row || monitoredOrder ? '--' : '约 1,650 km';
+      routeDuration.value = row || monitoredOrder ? '--' : '约 22h';
       mapError.value = '道路路线暂不可用，请刷新页面重试';
 
     }
@@ -350,7 +370,7 @@ async function initMap() {
 }
 
 onMounted(() => {
-  store.detailView = 'agent';
+  if (!row) store.detailView = 'agent';
   void initMap();
   if (mapRef.value) {
     mapResizeObserver = new ResizeObserver(() => {
@@ -373,22 +393,24 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="order-detail-page">
+  <div class="order-detail-page" :class="{ 'report-detail': row }">
     <section class="detail-map-section" :class="{ 'has-watermark': watermarkEnabled }" aria-label="运单地图轨迹">
       <header class="detail-panel-header">
-        <h1><WorkspaceHeadingIcon :svg="strokeIconPaths.map" :size="16" />地图轨迹</h1>
-        <div v-if="monitoredOrder" class="detail-map-badges"><span v-if="monitoredOrder.network?.status === 'unregistered'" :class="badgeToneClass('orange')">车辆未入网</span><span v-if="monitoring.anomalies.some(item => item.orderId === monitoredOrder.id && item.status === 'active')" :class="badgeToneClass('red')">高风险 {{ monitoring.anomalies.filter(item => item.orderId === monitoredOrder.id && item.status === 'active').length }}</span></div>
+        <h1><WorkspaceHeadingIcon :svg="strokeIconPaths.map" :size="16" />{{ row ? '城市间规划路线' : '地图轨迹' }}</h1>
+        <div v-if="row" class="detail-map-badges"><span :class="badgeToneClass('blue')">暂无实测轨迹</span></div>
+        <div v-else-if="monitoredOrder" class="detail-map-badges"><span v-if="monitoredOrder.network?.status === 'unregistered'" :class="badgeToneClass('orange')">车辆未入网</span><span v-if="monitoring.anomalies.some(item => item.orderId === monitoredOrder.id && item.status === 'active')" :class="badgeToneClass('red')">高风险 {{ monitoring.anomalies.filter(item => item.orderId === monitoredOrder.id && item.status === 'active').length }}</span></div>
         <div v-else class="detail-map-badges"><span :class="badgeToneClass('red')">异常停车 2</span><span :class="badgeToneClass('purple')">轨迹风险 1</span></div>
       </header>
       <div class="detail-map-stage">
         <div ref="mapRef" class="detail-map-canvas" style="color:#253440;background-color:#eef3f6;font-family:sans-serif"></div>
-        <div class="detail-map-tools" aria-label="地图操作">
+        <div v-if="!row" class="detail-map-tools" aria-label="地图操作">
           <div class="detail-watermark-toggle"><span>水印</span><ElSwitch v-model="watermarkEnabled" size="small" aria-label="显示地图水印" /></div>
         </div>
         <div v-if="!watermarkEnabled || !mapReady" class="detail-route-summary">
-          <strong>{{ monitoredOrder ? `${monitoredOrder.origin.name} → ${monitoredOrder.destination.name}` : '上海一厂 → 广州仓' }}</strong><div><span>{{ routeDistance }}</span><span>{{ routeDuration }}</span></div>
+          <strong v-if="row">{{ row.route }}</strong>
+          <template v-else><strong>{{ monitoredOrder ? `${monitoredOrder.origin.name} → ${monitoredOrder.destination.name}` : '上海一厂 → 广州仓' }}</strong><div><span>{{ routeDistance }}</span><span>{{ routeDuration }}</span></div></template>
         </div>
-        <div v-if="mapLoading || mapError" class="detail-map-status" :role="mapError ? 'alert' : 'status'">{{ mapError || '正在加载地图与运输轨迹…' }}</div>
+        <div v-if="mapLoading || mapError" class="detail-map-status" :role="mapError ? 'alert' : 'status'">{{ mapError || (row ? '正在加载城市间规划路线…' : '正在加载地图与运输轨迹…') }}</div>
       </div>
     </section>
 
@@ -399,7 +421,7 @@ onBeforeUnmount(() => {
         <p class="detail-order-number"><span>运单号</span><span>{{ order.id || '—' }}</span></p>
         <div class="detail-order-statuses">
           <span class="detail-badge detail-transport-status" aria-label="运输状态">{{ order.status || '—' }}</span>
-          <span v-if="order.riskTags?.includes('车辆未入网')" class="detail-badge tone-orange">车辆未入网</span><span v-if="order.billingExempt" class="detail-badge tone-green">免计费</span><span v-if="order.risk!=='无风险'||!order.riskTags?.length" class="detail-badge" :class="`tone-${detailRiskTone(order.risk)}`" aria-label="风险等级">{{ order.risk || '—' }}</span>
+          <span v-if="order.riskTags?.includes('车辆未入网')" class="detail-badge tone-orange">车辆未入网</span><span v-if="order.billingExempt" class="detail-badge tone-green">免计费</span><span v-if="row||order.risk!=='无风险'||!order.riskTags?.length" class="detail-badge" :class="`tone-${detailRiskTone(order.risk)}`" aria-label="风险等级">{{ order.risk || '—' }}</span>
         </div>
         <dl class="detail-facts">
           <div v-for="field in summaryFields" :key="field.label" :class="{ 'is-wide': field.wide }">
@@ -410,9 +432,19 @@ onBeforeUnmount(() => {
           <summary class="cursor-pointer text-blue-700">原始运单字段</summary>
           <dl class="detail-facts mt-2"><div v-for="field in order.sourceFields" :key="field.label" class="is-wide"><dt>{{ field.label }}</dt><dd>{{ field.value || '—' }}</dd></div></dl>
         </details>
-        <div class="detail-order-eta"><Icon :svg="strokeIconPaths.alarmClock" :size="15" /><span>预计到达</span><strong>{{ order.eta || '—' }}</strong></div>
+        <div v-if="!row" class="detail-order-eta"><Icon :svg="strokeIconPaths.alarmClock" :size="15" /><span>预计到达</span><strong>{{ order.eta || '—' }}</strong></div>
       </section>
-      <section class="detail-events" aria-label="运输事件流">
+      <section v-if="row" class="detail-events" aria-label="运输事件流">
+        <header class="detail-events-header"><h2>异常事件<span>{{ row.events.length }}</span></h2></header>
+        <div class="detail-event-list">
+          <article v-for="(event,i) in row.events" :key="i" class="detail-event is-abnormal" :class="'tone-' + detailRiskTone(row.risk)">
+            <div class="detail-event-track" aria-hidden="true"><span><Icon :svg="strokeIconPaths.alert" :size="13"/></span></div>
+            <div class="detail-event-content"><div class="detail-event-heading"><span class="detail-event-title">{{ event }}</span></div></div>
+          </article>
+          <p v-if="!row.events.length" class="detail-events-empty">暂无异常事件</p>
+        </div>
+      </section>
+      <section v-else class="detail-events" aria-label="运输事件流">
         <header class="detail-events-header">
           <h2>运输事件<span>{{ store.timelineEvents.length }}</span></h2>
           <button type="button" class="detail-filter" :class="{ 'is-active': store.detailOnlyAbnormal }" :aria-pressed="store.detailOnlyAbnormal" title="只看异常事件" @click="store.detailOnlyAbnormal = !store.detailOnlyAbnormal"><Icon :svg="strokeIconPaths.filter" :size="13" />只看异常</button>
@@ -529,7 +561,12 @@ onBeforeUnmount(() => {
 .detail-events-empty { padding: 24px 0; color: #64748b; font-size: 13px; text-align: center; }
 @media (prefers-reduced-motion: reduce) { .detail-event-content, .detail-event-expand > :deep(svg) { transition: none; } }
 @media (max-width: 1100px) { .order-detail-page { grid-template-columns: minmax(0, 1fr) 400px; } }
+.report-detail .detail-sidebar { overflow-y: auto; }
+.report-detail .detail-events { flex: none; }
+.report-detail .detail-route-summary { max-width: calc(100% - 32px); background: #fff; border-radius: 5px; padding: 6px 10px; }
 @media (max-width: 700px) {
+  .report-detail .detail-map-section { height: clamp(220px, 35dvh, 340px); }
+  .report-detail .detail-sidebar { overflow: visible; }
   .order-detail-page { display: flex; flex-direction: column; overflow: auto; }
   .detail-map-section { height: 620px; flex-shrink: 0; }
   .detail-map-section.has-watermark { height: 800px; }

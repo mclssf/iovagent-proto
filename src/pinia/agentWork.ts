@@ -42,6 +42,7 @@ import { hasVehiclePredictionIntent, vehiclePredictionSkill } from '@/views/Agen
 import { runPredictionDemo, runWaybillAuthenticityDemo, runWaybillTraceVerifierDemo, runStopRiskAnalysisDemo } from '@/views/AgentWork/vehiclePredictionDemo';
 import { cleanOutputValue } from '@/views/AgentWork/outputWording';
 import { activeConversationContext, conversationBusy, restoreProjectChats } from '@/views/AgentWork/conversationSegments';
+import { saveImportedWaybills } from '@/views/AgentWork/projectWaybillSource';
 import { claimLegacyChats, defaultWorkspaceProject, readWorkspace, saveWorkspace, snapshotMessages, workspaceId, workspaceUser } from '@/views/AgentWork/projectWorkspace';
 import shipperMonitorSource from '@/views/AgentWork/shipperMonitorOrders.json';
 
@@ -1546,14 +1547,22 @@ export const agentWorkData = defineStore('agentWork', {
     isChatOutputBusy(state): boolean {
       return conversationBusy(state.agentMessages);
     },
-    currentProjectOrders(state): Order[] {
+    currentProjectOrders(): Order[] {
+      return this.ordersForProject(this.currentProjectId);
+    },
+    ordersForProject(state) {
+      return (projectId:string): Order[] => {
+      if(!state.projects.some(p=>p.id===projectId))return [];
       const monitoring = usePhase1();
-      const tracked = monitoring.orders.filter(order => order.projectId === state.currentProjectId);
+      const tracked = monitoring.orders.filter(order => order.projectId === projectId);
       const records = tracked.map(order => monitoringOrder(order, monitoring.anomalies.filter(item => item.orderId === order.id && item.status === 'active').map(item => item.kind), monitoring.events.some(event => event.orderId === order.id && event.assessment?.verdict === 'reasonable')));
-      if (state.currentProjectId === monitoringProject.id || state.currentProjectId === state.defaultProjectId) return records;
-      return shipperScenarioProjects.some(project => project.id === state.currentProjectId)
-        ? [...(state.scenarioOrders[state.currentProjectId] ?? []), ...records]
+      // Standalone board previews do not mount the workspace shell.
+      const defaultId = state.defaultProjectId || readWorkspace(workspaceUser())?.defaultId;
+      if (projectId === monitoringProject.id || projectId === defaultId) return records;
+      return shipperScenarioProjects.some(project => project.id === projectId)
+        ? [...(state.scenarioOrders[projectId] ?? []), ...records]
         : [...state.ordersSeed, ...records];
+      };
     },
     unprocessedTmsSyncCustomerCount(state): number {
       return state.tmsSyncCustomers.filter((customer) => customer.status === '未处理').length;
@@ -2105,17 +2114,19 @@ export const agentWorkData = defineStore('agentWork', {
       this.closeAddProjectModal();
       ElMessage.success('项目创建成功');
     },
-    createImportedWaybillProject(name: string, importedCount: number, sourceFileNames: string[]) {
-      const importedRiskCount = Math.max(1, Math.round(importedCount * 0.08));
+    async createImportedWaybillProject(name: string, rows: Order[], sourceFileNames: string[]) {
+      const owner = workspaceUser(), id = 'PIMP' + workspaceId();
+      const { total, risk } = await saveImportedWaybills(owner, id, rows);
+      if (owner !== workspaceUser()) return;
       const sourceSummary = sourceFileNames.length > 1 ? `表格运单（${sourceFileNames.length} 个文件）` : `表格运单：${sourceFileNames[0] ?? '已导入文件'}`;
       this.projects = [
         {
-          id: `PIMP${Date.now()}`,
+          id,
           name,
           status: '已连接',
           sync: '刚刚',
-          total: importedCount,
-          risk: importedRiskCount,
+          total,
+          risk,
           tmsUrl: sourceSummary,
           tmsUser: '文件导入',
           keyword: '导入运单',
@@ -2124,27 +2135,22 @@ export const agentWorkData = defineStore('agentWork', {
         },
         ...this.projects,
       ];
-      ElMessage.success(`已创建“${name}”并导入 ${importedCount} 条运单`);
+      this.persistWorkspace();
+      ElMessage.success(`已创建“${name}”并导入 ${total} 条运单`);
     },
-    mergeImportedWaybills(projectId: string, importedCount: number) {
-      const targetProject = this.projects.find((project) => project.id === projectId);
-      if (!targetProject) {
-        ElMessage.warning('目标项目不存在，请重新选择');
-        return;
-      }
-      const importedRiskCount = Math.max(1, Math.round(importedCount * 0.08));
-      this.projects = this.projects.map((project) => {
-        if (project.id !== projectId) return project;
-        return {
-          ...project,
-          sync: '刚刚',
-          total: project.total + importedCount,
-          risk: project.risk + importedRiskCount,
-          tmsUrl: project.tmsUrl.includes('表格运单') ? project.tmsUrl : `${project.tmsUrl} / 表格运单`,
-          skillIds: Array.from(new Set([...(project.skillIds ?? []), 'spreadsheet-waybill'])),
-        };
+    async mergeImportedWaybills(projectId: string, rows: Order[]) {
+      const target = this.projects.find(project => project.id === projectId);
+      if (!target) throw Error('目标项目不存在，请重新选择');
+      const owner = workspaceUser();
+      const { added, total, risk } = await saveImportedWaybills(owner, projectId, rows);
+      if (owner !== workspaceUser() || !this.projects.some(project => project.id === projectId)) return;
+      this.projects = this.projects.map(project => project.id !== projectId ? project : {
+        ...project, sync: '刚刚', total, risk,
+        tmsUrl: project.tmsUrl.includes('表格运单') ? project.tmsUrl : project.tmsUrl + ' / 表格运单',
+        skillIds: [...new Set([...(project.skillIds ?? []), 'spreadsheet-waybill'])],
       });
-      ElMessage.success(`已将 ${importedCount} 条运单合并到“${targetProject.name}”`);
+      this.persistWorkspace();
+      ElMessage.success(added ? `已将 ${added} 条运单合并到“${target.name}”` : '已更新项目中的运单。');
     },
     addSkillProject(name: string, skillNames: string[], skillIds: string[], mailbox?: ProjectMailbox, authorizedDataSkillIds?: string[]) {
       const projectId = `P${crypto.randomUUID()}`;

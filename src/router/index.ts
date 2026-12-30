@@ -9,6 +9,7 @@ export function handleRouter(_routerList: any) {
     history: import.meta.env.VITE_ROUTER_HISTORY === 'hash' ? createWebHashHistory(import.meta.env.VITE_BASE) : createWebHistory(import.meta.env.VITE_BASE),
     routes: [
       {path:'/vehicle-query',name:'vehicle-query-detail',component:()=>import('@/views/AgentWork/views/vehicleQueryDetail.view.vue')},
+      {path:'/human-board-preview/:id',name:'human-board-preview',component:()=>import('@/views/DigitalHumans/BoardPreview.vue')},
       {path:'/exported-track',name:'exported-track',component:()=>import('@/views/AgentWork/views/exportedTrack.view.vue')},
       {
         path: '/',

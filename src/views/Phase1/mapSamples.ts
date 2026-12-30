@@ -11,7 +11,7 @@ export function ensureMapSamples(projects: Project[]) {
   for (const [id, registered] of [['V260-NET001', false], ['V260-TRACK001', true]] as const) {
     if (store.orders.some(order => order.id === id)) continue;
     const row = readLingdongSample(0, at)[registered ? 0 : 2]!;
-    const ok = store.createOrder({ id, projectId: 'P001', plate: registered ? '鲁B62601' : '鲁B62603', plateColor: 2, driver: registered ? '王师傅' : '李师傅', source: '手动导入',
+    const ok = store.createOrder({ id, projectId: 'P001', plate: registered ? '鲁B62601' : '鲁B62603', plateColor: 2, driver: registered ? '王师傅' : '李师傅', source: '手动导入', sample: true,
       origin: row.origin, destination: row.destination, plannedDeparture: at - 3 * 3600000, plannedArrival: at + 4 * 3600000,
       network: { status: registered ? 'registered' : 'unregistered', checkedAt: at, source: '车辆入网查询', reason: registered ? '车辆已入网' : '明确返回车辆未入网' } });
     if (!ok || !registered) continue;

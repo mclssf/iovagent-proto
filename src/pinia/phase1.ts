@@ -78,7 +78,7 @@ const physical=(c:P1Config)=>JSON.stringify({skills:c.selectedSkills.filter(id=>
    }
    this.tick();return true;
   },
-  createOrder(input:Pick<P1Order,'id'|'projectId'|'plate'|'plateColor'|'driver'|'source'|'origin'|'destination'|'plannedDeparture'|'plannedArrival'> & Partial<Pick<P1Order,'sourceKey'|'sourceUpdatedAt'|'network'>>,createdAt=this.now){
+  createOrder(input:Pick<P1Order,'id'|'projectId'|'plate'|'plateColor'|'driver'|'source'|'origin'|'destination'|'plannedDeparture'|'plannedArrival'> & Partial<Pick<P1Order,'sourceKey'|'sourceUpdatedAt'|'network'|'sample'>>,createdAt=this.now){
    if(!input.id.trim()||!input.plate.trim()||![1,2].includes(input.plateColor)){this.error='请填写运单号、车牌和蓝/黄车牌颜色。';return false;}
    if(this.orders.some(o=>o.id===input.id)){this.error='运单号已存在，未重复创建。';return false;}
    for(const p of [input.origin,input.destination])if(!p.name.trim()||!p.regionCode||!Number.isFinite(p.lat)||!Number.isFinite(p.lon)||Math.abs(p.lat)>90||Math.abs(p.lon)>180){this.error='请填写起终点名称、区县编码和有效坐标。';return false;}
@@ -240,7 +240,7 @@ resetSamples(){const state={...clone(this.$state),lastResetSnapshot:''};this.las
   undoReset(){if(!this.lastResetSnapshot)return;const saved=JSON.parse(this.lastResetSnapshot);this.$patch(saved);this.lastResetSnapshot='';},
   seed(){if(this.ready)return;this.ready=true;
    const origin={name:'上海嘉定工厂',lat:31.374,lon:121.265,radiusMeters:5000,regionCode:'310114'};const destination={name:'南京江宁仓',lat:31.95,lon:118.84,radiusMeters:5000,regionCode:'320115'};
-   const add=(n:number,created:number,dep:number|null,arr:number|null)=>this.createOrder({id:`WB-MON-${String(n).padStart(3,'0')}`,projectId:'MONITOR-EAST',plate:`沪A${12340+n}`,plateColor:2,driver:`司机${n}`,source:['手动录入','Excel导入','上游系统'][n%3]!,origin,destination,plannedDeparture:dep,plannedArrival:arr},created);
+   const add=(n:number,created:number,dep:number|null,arr:number|null)=>this.createOrder({id:`WB-MON-${String(n).padStart(3,'0')}`,projectId:'MONITOR-EAST',plate:`沪A${12340+n}`,plateColor:2,driver:`司机${n}`,sample:true,source:['手动录入','Excel导入','上游系统'][n%3]!,origin,destination,plannedDeparture:dep,plannedArrival:arr},created);
    add(1,this.now-3*HOUR,this.now-2*HOUR,this.now+3*HOUR);
    add(2,this.now-2*HOUR,this.now-HOUR,this.now+4*HOUR);
    add(3,this.now-5*HOUR,this.now-4*HOUR,this.now+HOUR);
